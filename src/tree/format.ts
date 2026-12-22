@@ -44,6 +44,12 @@ export interface TreeData extends TreeHeader {
   floor: Float32Array;
 }
 
+/** ต้นไม้เปล่าที่มีแค่ขนาด ใช้กำกับการแสดงบนภาพนิ่งระหว่างที่ยังไม่มีต้นจริง */
+export const BARE: TreeData = {
+  shoots: 0, branches: 0, lamps: 0, ornaments: 0, height: 1.98, star: [0, 1.98, 0], sections: [],
+  shoot: new Float32Array(0), branch: new Float32Array(0), lamp: new Float32Array(0), ornament: new Float32Array(0), ornamentLamp: new Float32Array(0), trunk: new Float32Array(0), wire: new Float32Array(0), floor: new Float32Array(0),
+};
+
 export function parseTree(buf: ArrayBuffer): TreeData {
   const head = new Uint32Array(buf, 0, 2);
   if (head[0] !== MAGIC) throw new Error('tree.bin: ไฟล์ไม่ถูกต้อง');

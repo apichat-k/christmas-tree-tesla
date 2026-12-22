@@ -10,7 +10,7 @@ import { BALL, type Drive } from '../show/show';
 import { TUNE } from '../show/tuning';
 import { flakeGeometry, LIGHT_BLEND, pillowGeometry, ribbonGeometry } from './effects';
 import { capGeometry, collarGeometry, hookGeometry, lampGeometry, standGeometry, starGeometry, trunkGeometry, wireGeometry } from './geometry';
-import { LOOK, type RectLight } from './look';
+import { LOOK, type RectLight, type Shot } from './look';
 import { NeedleField, shootTexture, twigGeometry } from './needles';
 import type { Quality } from './quality';
 
@@ -41,6 +41,8 @@ export class Stage {
   pixelScale = 1;
   /** ระยะโฟกัส (เมตร) */
   focus = 6;
+  /** ข้อความจาก driver ถ้า shader ใช้ไม่ได้บนเครื่องนี้ */
+  broken = '';
   readonly info = { triangles: 0, needles: 0, width: 0, height: 0 };
 
   private readonly U: Uniforms;
@@ -56,6 +58,9 @@ export class Stage {
   private targets?: Targets;
   private lastView = '';
   private lastShadow = '';
+  /** มุมต้นตอนวาดภาพเงาที่ใช้อยู่ */
+  private shadowSpin = 0;
+  private count = 0;
   private lastHand = '';
   private readonly handCam = new THREE.PerspectiveCamera(104, 1, 0.12, 9);
   private fixed = false;
@@ -66,6 +71,7 @@ export class Stage {
     this.renderer.autoClear = false;
     this.renderer.setPixelRatio(1);
     this.renderer.info.autoReset = false;
+    this.renderer.debug.onShaderError = (gl, program) => { this.broken ||= `shader: ${(gl.getProgramInfoLog(program) || 'ใช้ไม่ได้').slice(0, 160)}`; };
 
     const tex = (data: Float32Array, w: number, h: number, fmt: THREE.PixelFormat = THREE.RGBAFormat, linear = false) => {
       const t = new THREE.DataTexture(data as Float32Array<ArrayBuffer>, w, h, fmt, THREE.FloatType);
@@ -100,7 +106,7 @@ export class Stage {
     };
 
     this.geo = {
-      ball: new THREE.SphereGeometry(1, 64, 40), cap: capGeometry(), hook: hookGeometry(), star: starGeometry(), stand: standGeometry(), collar: collarGeometry(),
+      ball: new THREE.SphereGeometry(1, 64, 40), cap: capGeometry(), hook: hookGeometry(), capLean: capGeometry(true), hookLean: hookGeometry(true), star: starGeometry(), stand: standGeometry(), collar: collarGeometry(),
       trunk: trunkGeometry(tree), wire: wireGeometry(tree), lamp: lampGeometry(), bead: new THREE.SphereGeometry(0.0145, 28, 18),
       floor: new THREE.CircleGeometry(9, 96).rotateX(-Math.PI / 2), quad: new THREE.PlaneGeometry(2, 2),
     };
@@ -153,6 +159,8 @@ export class Stage {
       cap: make(this.geo.cap!, this.balls.length, I), hook: make(this.geo.hook!, this.balls.length, I),
       heroBall: make(this.geo.ball!, 1, I), heroCap: make(this.geo.cap!, 1, I), heroHook: make(this.geo.hook!, 1, I),
     };
+    // แบบหยาบใช้ข้อมูลรายลูกชุดเดียวกัน
+    for (const k of ['cap', 'hook'] as const) { const g = make(this.geo[`${k}Lean`]!, this.balls.length, []); for (const n of I) g.setAttribute(n, this.inst[k]!.getAttribute(n)); this.inst[`${k}Lean`] = g; }
     const lamp = this.geo.lamp as THREE.InstancedBufferGeometry;
     const a = new Float32Array(t.lamps * 4), b = new Float32Array(t.lamps * 4), c = new Float32Array(t.lamps * 4);
     for (let i = 0; i < t.lamps; i++) for (let k = 0; k < 4; k++) { a[i * 4 + k] = t.lamp[i * 12 + k]!; b[i * 4 + k] = t.lamp[i * 12 + 4 + k]!; c[i * 4 + k] = t.lamp[i * 12 + 8 + k]!; }
@@ -194,8 +202,8 @@ export class Stage {
     const I = this.inst;
     write(I.solid!, solid); I.solid!.instanceCount = solid.length;
     write(I.glass!, glass); I.glass!.instanceCount = glass.length;
-    write(I.cap!, ids); I.cap!.instanceCount = ids.length;
-    write(I.hook!, ids, true); I.hook!.instanceCount = ids.length;
+    write(I.cap!, ids); I.cap!.instanceCount = I.capLean!.instanceCount = ids.length;
+    write(I.hook!, ids, true); I.hook!.instanceCount = I.hookLean!.instanceCount = ids.length;
     if (d.hero >= 0) { write(I.heroBall!, [d.hero]); write(I.heroCap!, [d.hero]); write(I.heroHook!, [d.hero], true); }
   }
 
@@ -240,7 +248,7 @@ export class Stage {
     this.shadowCam.updateMatrixWorld();
     this.shadowCam.updateProjectionMatrix();
     const toTex = (cam: THREE.PerspectiveCamera) => new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
-      .multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(new THREE.Matrix4().makeRotationY(this.spin));
+      .multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(new THREE.Matrix4().makeRotationY(this.shadowSpin));
     const m = toTex(this.shadowCam);
     if (hand.power > 0) (this.U.uShadowMat2!.value as THREE.Matrix4).copy(toTex(this.handCam));
     (this.U.uShadowMat!.value as THREE.Matrix4).copy(m);
@@ -276,7 +284,7 @@ export class Stage {
     shadowField.fillAll(Math.min(q.needles * 0.3, 300), 2.1);
     gm.add(field.group); gr.add(reflectField.group); gs.add(shadowField.group);
 
-    const twig = twigGeometry(this.tree, 5, 3), twigLow = twigGeometry(this.tree, 3, 1);
+    const twigLow = twigGeometry(this.tree, 3, 1), twig = q.lean ? twigLow : twigGeometry(this.tree, 5, 3);
     add(gm, twig, mat(twigVert, twigFrag, S)); add(gr, twigLow, mat(twigVert, twigFrag, { MIRROR: 1 }, {}, dbl)); add(gs, twigLow, mat(twigVert, depthFrag, {}, {}, dbl));
 
     const bark = { uAlbedo: { value: new THREE.Vector3(0.105, 0.082, 0.064) }, uBark: { value: 1 } }, cord = { uAlbedo: { value: new THREE.Vector3(0.006, 0.015, 0.008) }, uBark: { value: 0 } };
@@ -296,9 +304,9 @@ export class Stage {
       uGlow: { value: new THREE.Vector4() }, uBaseAO: { value: new THREE.Vector2() }, ...x,
     });
     const small = metal([1, 1, 1], 0.12, 0.08, 0.10);
-    add(gm, this.inst.cap!, mat(metalVert, metalFrag, { INSTANCED: 1 }, small, dbl), 5);
+    add(gm, (q.lean ? this.inst.capLean : this.inst.cap)!, mat(metalVert, metalFrag, { INSTANCED: 1 }, small, dbl), 5);
     const hookVert = metalVert.replace('vec3 p = position,', 'vec3 p = vec3(position.x / iPos.w, position.y <= 1.0 ? position.y : 1.0 + (position.y - 1.0) / iPos.w, position.z / iPos.w),'), hookU = metal([0.8, 0.85, 0.95], 0.1, 0.1, 0.06);
-    add(gm, this.inst.hook!, mat(hookVert, metalFrag, { INSTANCED: 1 }, hookU), 5);
+    add(gm, (q.lean ? this.inst.hookLean : this.inst.hook)!, mat(hookVert, metalFrag, { INSTANCED: 1 }, hookU), 5);
 
     const top = new THREE.Vector3(...this.tree.star); top.y += 0.108;
     const starU = metal([1.0, 1.0, 1.0], 0.24, 0.10, 0.02, { uGlow: { value: new THREE.Vector4(top.x, top.y, top.z, LOOK.starGlow) } }, 0.62);
@@ -356,7 +364,7 @@ export class Stage {
     const grid = this.U.uTileGrid!.value as THREE.Vector2;
     const tiles = new THREE.WebGLRenderTarget(grid.x * q.tile, grid.y * q.tile, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
 
-    this.pipe = { q, main, reflect, shadow, field, reflectField, shadowField, shadowRT, tiles, materials: mats, hand, hero: { scene, field: heroField, twig: heroTwig, rt: heroRT, cube, show }, fx: { ribbon, beam, flakes, pillow, own: [ribbonGeo, flakeGeo, pillowGeo] } };
+    this.pipe = { q, main, reflect, shadow, field, reflectField, shadowField, shadowRT, tiles, materials: mats, hand, hero: { scene, field: heroField, twig: heroTwig, rt: heroRT, cube, show }, fx: { ribbon, beam, flakes, pillow, own: [ribbonGeo, flakeGeo, pillowGeo, twig, twigLow] } };
     U.uHero!.value = heroRT.texture; U.uShadow2!.value = hand?.rt.depthTexture ?? null;
     this.heroFaces = 0;
     this.lastView = this.lastShadow = this.lastHand = '';
@@ -383,7 +391,9 @@ export class Stage {
   // ------------------------------------------------------------ ภาพสะท้อนต้นไม้รอบลูกแก้ว
   private captured = false;
   private lost = false;
-  private capture() {
+  private capture() { for (const _ of this.captureSteps()) { /* ทำรวดเดียวในเฟรมนี้ */ } }
+  /** ถ่ายทีละลูกเพื่อให้หยุดพักระหว่างลูกได้ ค่าที่แก้ไว้ชั่วคราวถูกตั้งใหม่ทุกเฟรมอยู่แล้ว เลิกกลางคันจึงไม่เสียหาย */
+  private *captureSteps(): Generator<Set<THREE.Material> | undefined> {
     const { q, tiles } = this.pipe, r = this.renderer, U = this.U;
     const scene = new THREE.Scene(), mats: THREE.Material[] = [];
     const mk = (vs: string, fs: string, x: Uniforms = {}, d: Record<string, number> = {}) => {
@@ -409,7 +419,9 @@ export class Stage {
     r.setClearColor(0x000000, 0);
     r.autoClear = true;
     const grid = U.uTileGrid!.value as THREE.Vector2;
-    this.balls.forEach((b, i) => {
+    r.setRenderTarget(rt); field.fillAll(q.needles * 0.42, q.width * 1.35, { c: this.balls[0]!.c, r: 0.62 });
+    yield r.compile(scene, this.camera) as Set<THREE.Material>;
+    for (const [i, b] of this.balls.entries()) {
       field.fillAll(q.needles * 0.42, q.width * 1.35, { c: b.c, r: 0.62 });
       const cc = new THREE.CubeCamera(b.r * 1.02, 1.2, rt);
       cc.position.copy(b.c);
@@ -422,7 +434,8 @@ export class Stage {
       tiles.scissor.set(x, y, q.tile, q.tile);
       tiles.scissorTest = true;
       this.blit(this.post.oct, tiles);
-    });
+      yield undefined;
+    }
     tiles.viewport.set(0, 0, tiles.width, tiles.height);
     tiles.scissorTest = false;
     r.autoClear = false;
@@ -484,19 +497,40 @@ export class Stage {
     });
   }
 
-  /** คอมไพล์ shader ของเอฟเฟกต์ที่ยังไม่เคยแสดงไว้ล่วงหน้า ครั้งแรกที่เรียกจึงไม่สะดุด */
-  warm() {
+  /** คอมไพล์ shader ทุกตัวล่วงหน้า รวมเอฟเฟกต์ที่ยังไม่เคยแสดง ครั้งแรกที่เรียกจึงไม่สะดุด เบราว์เซอร์ที่คอมไพล์ขนานได้จะไม่บล็อกเฟรม */
+  warm(): Set<THREE.Material> {
     const r = this.renderer, { main, reflect, hero, shadow } = this.pipe, t = this.resize();
     const jobs: [THREE.WebGLRenderTarget, THREE.Scene, THREE.Camera][] = [
       [t.hdr, main, this.camera], [t.reflect, reflect, this.camera], [t.hdr, hero.show, this.camera], [hero.rt, hero.scene, hero.cube.children[0] as THREE.Camera],
-      ...(this.pipe.hand ? [[this.pipe.hand.rt, shadow, this.handCam] as [THREE.WebGLRenderTarget, THREE.Scene, THREE.Camera]] : []),
+      [this.pipe.shadowRT, shadow, this.shadowCam],
     ];
-    // เบราว์เซอร์ที่คอมไพล์ขนานได้จะไม่บล็อกเฟรม ที่เหลือคอมไพล์ตรงนี้เลยขณะจอยังมืด
-    const parallel = r.extensions.has('KHR_parallel_shader_compile');
-    const go = (rt: THREE.WebGLRenderTarget, scene: THREE.Scene, cam: THREE.Camera) => { r.setRenderTarget(rt); if (parallel) void r.compileAsync(scene, cam); else r.compile(scene, cam); };
+    const mats = new Set<THREE.Material>();
+    const go = (rt: THREE.WebGLRenderTarget | null, scene: THREE.Scene, cam: THREE.Camera) => { r.setRenderTarget(rt); for (const m of r.compile(scene, cam) as Set<THREE.Material>) mats.add(m); };
     for (const j of jobs) go(...j);
-    for (const m of [this.post.compose, this.post.dof, this.post.dofPre]) { this.quad.material = m; go(t.hdr, this.quadScene, this.quadCam); }
+    for (const m of Object.values(this.post)) { this.quad.material = m; go(m === this.post.final ? null : t.hdr, this.quadScene, this.quadCam); }
     r.setRenderTarget(null);
+    return mats;
+  }
+
+  /** เตรียมทุกอย่างให้พร้อมวาดโดยไม่แย่งเฟรมจากส่วนอื่นของหน้า: รอ shader แล้วถ่ายภาพสะท้อนทีละลูก */
+  async prepare(d: Drive) {
+    const compiled = async (mats: Set<THREE.Material>) => {
+      const P = this.renderer.properties as { get(m: THREE.Material): { currentProgram?: { isReady(): boolean } } };
+      for (const end = performance.now() + 30000; !this.lost && performance.now() < end; await new Promise((r) => setTimeout(r, 16))) {
+        for (const m of mats) if (P.get(m).currentProgram?.isReady() !== false) mats.delete(m);
+        if (!mats.size) return;
+      }
+    };
+    this.apply(d);
+    this.applyLights();
+    this.updateBalls(new THREE.Vector3(0, 1, 6), d);
+    await compiled(this.warm());
+    if (this.lost || this.captured) return;
+    const pipe = this.pipe;
+    for (const mats of this.captureSteps()) {
+      if (mats) await compiled(mats); else await new Promise((r) => setTimeout(r));
+      if (this.lost || this.pipe !== pipe) return;
+    }
   }
 
   /** ส่งสถานะการแสดงเข้า uniform */
@@ -539,6 +573,12 @@ export class Stage {
     this.camera.aspect = t.w / t.h;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+    // กิ่งไหวแรงเงาต้องไหวตาม นอกนั้นใช้ภาพเงาเดิมต่อได้  ระดับล่างวาดเงากับภาพสะท้อนสลับเฟรมกัน
+    let stir = 0;
+    for (let i = 0; i < this.tree.branches; i++) stir = Math.max(stir, d.bend[i * 4 + 3]!);
+    const fresh = this.lastView === '', even = (this.count++ & 1) === 0, shadowKey = `${this.spin.toFixed(4)}|${stir > 0.0006 ? time : 0}`;
+    const shade = shadowKey !== this.lastShadow && (!q.lean || even || fresh), mirror = !q.lean || !even || fresh;
+    if (shade) this.shadowSpin = this.spin;
     this.applyLights();
     for (const s of [main, reflect, shadow, this.pipe.hero.show]) s.children[0]!.rotation.y = this.spin;
 
@@ -552,11 +592,7 @@ export class Stage {
     (U.uInvViewProj!.value as THREE.Matrix4).copy(vp).invert();
 
     r.setClearColor(0x000000, 0);
-    // กิ่งไหวแรงเงาต้องไหวตาม นอกนั้นใช้ภาพเงาเดิมต่อได้
-    let stir = 0;
-    for (let i = 0; i < this.tree.branches; i++) stir = Math.max(stir, d.bend[i * 4 + 3]!);
-    const shadowKey = `${this.spin.toFixed(4)}|${stir > 0.0006 ? time : 0}`;
-    if (shadowKey !== this.lastShadow) {
+    if (shade) {
       this.lastShadow = shadowKey;
       r.setRenderTarget(shadowRT); r.clear(); r.render(shadow, this.shadowCam);
     }
@@ -569,16 +605,15 @@ export class Stage {
     if (d.mirrorAt) this.mirror(d.mirrorAt); else this.heroFaces = 0;
 
     const viewKey = `${this.spin.toFixed(4)}|${this.camera.position.toArray().map((v) => v.toFixed(3)).join()}|${this.camera.quaternion.toArray().map((v) => v.toFixed(4)).join()}|${this.camera.fov}|${this.offset}`;
-    if (viewKey !== this.lastView) {
+    // คัดกิ่งที่อยู่ในจอใหม่ทุกครั้งที่มุมเปลี่ยน งานนี้อยู่บน CPU ระดับล่างจึงทำเฟรมเว้นเฟรม
+    if (viewKey !== this.lastView && (!q.lean || even || fresh)) {
       this.lastView = viewKey;
       field.fillView(vp, cam, U.uPixel!.value as number, q);
       this.info.needles = field.needlesDrawn;
     }
 
     // เงาสะท้อนบนพื้น: กล้องอยู่ใต้พื้น จึงกลับ y ของตำแหน่งตาให้แสงสะท้อนถูกทิศ
-    cam.y = -cam.y;
-    r.setRenderTarget(t.reflect); r.clear(); r.render(reflect, this.camera);
-    cam.y = -cam.y;
+    if (mirror) { cam.y = -cam.y; r.setRenderTarget(t.reflect); r.clear(); r.render(reflect, this.camera); cam.y = -cam.y; }
     U.uReflect!.value = t.reflect.texture;
     U.uReflectLod!.value = 1.9 + Math.log2(t.reflect.height / 600);
     (U.uReflectTexel!.value as THREE.Vector2).set(1.6 / 1000 * (t.h / t.w), 1.6 / 1000);
@@ -640,7 +675,13 @@ export class Stage {
     this.camera.lookAt(x, y, z);
     this.focus = focus;
   }
-  /** ตรึงกล้องไว้ที่มุมถ่ายภาพ (ใช้กับ ?view=) */
+  /** จัดมุมตามรายการใน look.ts (ใช้กับ ?view=) */
+  frameShot(s: Shot, spin: number) {
+    const target = new THREE.Vector3(...s.target);
+    if (s.ornament !== undefined) target.add(this.ornament(s.ornament, spin));
+    this.aim(target, s.yaw, s.pitch, s.distance, s.fov, s.focus);
+  }
+  /** ตรึงกล้องไว้ที่มุมถ่ายภาพ */
   aim(target: THREE.Vector3, yaw: number, pitch: number, distance: number, fov: number, focus = distance) {
     this.fixed = true;
     this.point(target.x, target.y, target.z, yaw, pitch, distance, fov, focus);
@@ -652,7 +693,12 @@ export class Stage {
     this.disposePipe(this.pipe);
     this.lost = true;
   }
-  resume() { this.setQuality(this.pipe.q); }
+  resume(q: Quality) { this.setQuality(q); }
+  /** เลิกใช้ถาวร คืนหน่วยความจำให้ GPU */
+  dispose() {
+    if (!this.lost) { this.suspend(); this.renderer.forceContextLoss(); }
+    this.renderer.dispose();
+  }
 
   /** เวลาจริงที่ GPU ใช้ต่อเฟรม (รอจนวาดเสร็จ) ใช้เฉพาะตอนเลือกระดับคุณภาพ */
   timeFrame(d: Drive): number {

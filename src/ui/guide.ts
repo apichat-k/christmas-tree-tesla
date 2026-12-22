@@ -10,6 +10,8 @@ export interface View { lesson: Lesson; step: Step; progress: number; done: bool
 /** เวลาเป็น ms */
 export const GUIDE = {
   order: ['light', 'turn', 'wind', 'zoom', 'ball', 'snow'] as Lesson[],
+  /** ท่าที่ใช้กับภาพถ่ายได้ เมื่อไม่มีฉากสามมิติ */
+  flat: ['light', 'zoom', 'snow'] as Lesson[],
   /** ไม่มีความคืบหน้านานเท่านี้ถือว่าไม่สนใจ ท่าแรกรอนานกว่า แล้วจุดไฟให้เลย */
   patience: 15000, gift: 22000,
   /** ค้างให้เห็นว่าทำได้แล้ว ก่อนหายไป */
@@ -30,6 +32,7 @@ export interface Scene {
   /** ความคืบหน้าของการแบมือเริ่ม การแตะค้างที่ต้น และท่าที่ต้องค้าง */ starting: number; pressing: number; dwelling: number;
   /** ไฟบนต้นถูกสั่งให้ติด และไล่ขึ้นไปแล้วกี่ส่วน 1 = ถึงดาว */ lit: boolean; climb: number;
   /** มีเอฟเฟกต์ใหญ่เล่นอยู่ อย่าเพิ่งขึ้นข้อความ */ busy: boolean;
+  /** ตอนนี้เห็นแค่ภาพถ่าย สอนได้เฉพาะท่าใน GUIDE.flat ที่เหลือรอฉากสามมิติ */ flat: boolean;
 }
 
 export class Guide {
@@ -53,6 +56,11 @@ export class Guide {
     this.nextAt = this.clock + delay; this.paused = false;
   }
   setMode(mode: Mode) { if (mode === this.mode) return; this.mode = mode; this.since = this.clock; this.best = 0; this.amount = 0; }
+  /** เหลือเฉพาะท่าเหล่านี้ ท่าที่กำลังสอนอยู่แต่ใช้ไม่ได้แล้วข้ามไป */
+  keep(lessons: readonly Lesson[]) {
+    this.queue = this.queue.filter((l) => l === 'hello' || lessons.includes(l));
+    if (this.now && this.now !== 'hello' && !lessons.includes(this.now)) { this.now = null; this.nextAt = this.clock + GUIDE.gap; }
+  }
   /** หยุดเงียบ ๆ เช่น กล้องถูกตัด ไม่นับว่าเรียนจบ */
   stop() { this.queue = []; this.now = null; }
   skip() { if (!this.active) return; this.stop(); this.onend(); }
@@ -79,7 +87,9 @@ export class Guide {
     if (this.paused) return null;
     if (!this.now) {
       if (!this.queue.length || now < this.nextAt || (s.busy && this.queue[0] !== 'light')) return null;
-      this.now = this.queue.shift()!;
+      const k = this.queue.findIndex((l) => !s.flat || l === 'hello' || GUIDE.flat.includes(l));
+      if (k < 0) return null;
+      this.now = this.queue.splice(k, 1)[0]!;
       this.since = now; this.best = 0; this.amount = 0; this.doneAt = 0; this.wasLit = s.lit; this.sawDark = !s.lit;
     }
     if (this.resumed) { this.resumed = false; this.wasLit = s.lit; this.sawDark = !s.lit; }

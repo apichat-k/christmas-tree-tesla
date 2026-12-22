@@ -1,0 +1,17 @@
+/* ภาพมืดอยู่ใน index.html เพื่อให้เห็นต้นไม้ทันทีก่อนโค้ดโหลดเสร็จ ที่เหลืออยู่ในไฟล์นี้ */
+.photo .off, .photo .lit { position: absolute; inset: 0; animation: reveal .7s; }
+@keyframes reveal { from { filter: opacity(0); } }
+.photo .glow { position: absolute; inset: 0; opacity: 0; mix-blend-mode: color-dodge; mask-image: linear-gradient(90deg, transparent 34%, #000 43%, #000 57%, transparent 66%); }
+.photo .glow::before { content: ''; position: absolute; width: 60%; height: 132%; left: 20%; top: -16%; translate: var(--x, 0) var(--y, 0); background: radial-gradient(closest-side, rgb(120 116 108), rgb(58 56 52) 28%, rgb(20 19 18) 56%, transparent 82%); }
+.photo .spark, .photo .beam { position: absolute; opacity: 0; mix-blend-mode: screen; }
+.photo .spark { left: 50%; top: 12.4%; width: 24%; aspect-ratio: 1; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgb(255 214 150 / .7), rgb(214 150 80 / .22) 18%, rgb(150 100 50 / .06) 55%, transparent); }
+.photo .beam { left: 50%; top: 12.4%; width: 30%; height: 78%; transform: translateX(-50%); filter: blur(14px); }
+.photo .beam::before { content: ''; position: absolute; inset: 0; clip-path: polygon(49% 0, 51% 0, 88% 100%, 12% 100%); background: linear-gradient(rgb(255 205 140 / .34), rgb(214 150 90 / .1) 60%, transparent); }
+.photo .pool { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; }
+.photo .pool::before { content: ''; position: absolute; width: 70vh; height: 17vh; left: -35vh; top: -8.5vh; background: radial-gradient(closest-side, rgb(168 162 150 / .42), rgb(150 144 134 / .16) 45%, transparent); }
+.photo > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; }
+/* จอกว้างกว่าภาพ พื้นหลังต่อด้วยสีเดียวกับขอบภาพ จอตั้งขอบบนล่างละลายหายไปในความมืด */
+.photo .off::before, .photo .lit::before { content: ''; position: absolute; inset: 0 -60%; background: linear-gradient(90deg, #040303 45%, #0a0908 55%); }
+@media (max-aspect-ratio: 82/100) { .photo .shot { mask-image: linear-gradient(transparent, #000 14%, #000 88%, transparent); } }
+/* เกรนบาง ๆ แบบเดียวกับฉากจริง กลบรอยชั้นของเฉดมืดบนจอ 8 บิต */
+.photo::after { content: ''; position: absolute; inset: 0; opacity: .045; mix-blend-mode: screen; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 .9 .9 0 0 -.4'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }

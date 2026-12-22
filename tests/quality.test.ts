@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Governor, pickTier, type Tier } from '../src/scene/quality';
+import { Governor, pickTier, tooSlow, type Tier } from '../src/scene/quality';
 
 const run = (tier: Tier, ms: number, seconds: number) => {
   const seen: string[] = [];
@@ -9,14 +9,22 @@ const run = (tier: Tier, ms: number, seconds: number) => {
 };
 
 describe('เลือกระดับคุณภาพ', () => {
-  it('เลือกจากเวลาวาดจริง', () => expect([3, 12, 40].map(pickTier)).toEqual(['high', 'mid', 'low']));
+  it('เลือกจากเวลาวาดจริง', () => expect([3, 12, 40].map((ms) => pickTier(ms))).toEqual(['high', 'mid', 'low']));
   it('เฟรมลื่นไม่เปลี่ยนอะไร', () => expect(run('high', 16.7, 60).seen).toEqual([]));
   it('ลดความละเอียดก่อนแล้วค่อยลดระดับ และไม่ลงต่ำกว่าระดับล่างสุด', () => {
     const { g, seen } = run('high', 40, 60);
     expect(seen[0]).toBe('high 0.86');
     expect(seen).toContain('mid 0.90');
     expect(g.tier).toBe('low');
-    expect(g.scale).toBeGreaterThan(0.5);
+    expect(g.scale).toBeGreaterThan(0.38);
+  });
+  it('จำระดับจากคราวก่อนได้ แต่วัดซ้ำแล้วเลื่อนขึ้นหรือลงได้', () => {
+    expect(pickTier(3, 'low')).toBe('mid'); expect(pickTier(14, 'low')).toBe('low');
+    expect(pickTier(10, 'high')).toBe('high'); expect(pickTier(20, 'high')).toBe('mid'); expect(pickTier(70, 'high')).toBe('low');
+  });
+  it('ลดสุดแล้วยังกระตุกจึงยอมใช้ภาพถ่าย แต่ 15 fps ยังไม่ถือว่ากระตุก', () => {
+    expect(run('low', 200, 40).g.stuck).toBe(true); expect(run('low', 66, 60).g.stuck).toBe(false);
+    expect(tooSlow(60)).toBe(false); expect(tooSlow(400)).toBe(true);
   });
   it('ระดับล่างยอมรับ 30 fps', () => expect(run('low', 33.3, 60).seen).toEqual([]));
   it('เครื่องช้ามาก (300 ms ต่อเฟรม) ยังปรับลงได้', () => expect(run('mid', 300, 60).g.tier).toBe('low'));

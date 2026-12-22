@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GUIDE, Guide, type Mode, type Scene, type View } from '../src/ui/guide';
 
-const calm: Scene = { asking: false, engaged: false, fist: false, starting: 0, pressing: 0, dwelling: 0, lit: false, climb: 0, busy: false };
+const calm: Scene = { asking: false, engaged: false, fist: false, starting: 0, pressing: 0, dwelling: 0, lit: false, climb: 0, busy: false, flat: false };
 /** เดินเวลาทีละ 50 ms โดยให้ฉากเปลี่ยนตามบท */
 function stage(mode: Mode, lessons = GUIDE.order) {
   const g = new Guide(), s = { ...calm }, seen: string[] = []; let t = 0, view: View | null = null, ended = 0, gifts = 0;
@@ -28,6 +28,16 @@ describe('การสอน', () => {
   it('มือหลุดก่อนกำ กลับไปขอให้แบมือใหม่ แล้วทำต่อได้', () => {
     const x = stage('hand'); x.run(200); x.s.engaged = true; x.run(300); x.s.engaged = false; x.run(300); light(x);
     expect(x.seen).toEqual(['light:raise', 'light:fist', 'light:raise', 'light:fist', 'light:open', 'light:open!']);
+  });
+  it('ฉากสามมิติหายไประหว่างสอน เหลือเฉพาะท่าที่ภาพถ่ายทำได้', () => {
+    const x = stage('touch'); x.g.keep(GUIDE.flat); x.run(200); expect(x.view!.lesson).toBe('light'); x.g.stop();
+    x.g.start('touch', ['turn', 'zoom']); x.run(200); expect(x.view!.lesson).toBe('turn');
+    x.g.keep(GUIDE.flat); x.run(100); expect(x.view).toBeNull(); x.run(3000); expect(x.view!.lesson).toBe('zoom');
+  });
+  it('ฉากสามมิติยังไม่มา สอนท่าที่ทำได้ก่อน แล้วค่อยสอนที่เหลือเมื่อมาถึง', () => {
+    const x = stage('touch'); x.s.flat = true; x.g.start('touch', ['turn', 'wind', 'zoom']);
+    x.run(200); expect(x.view!.lesson).toBe('zoom'); x.g.did('zoom'); x.run(6000); expect(x.view).toBeNull(); expect(x.g.active).toBe(true);
+    x.s.flat = false; x.run(100); expect(x.view!.lesson).toBe('turn');
   });
   it('บอกทีละท่า ท่าถัดไปมาหลังทำท่าก่อนได้เท่านั้น จบแล้วบอกว่าจบครั้งเดียว', () => {
     const x = stage('hand'); light(x);

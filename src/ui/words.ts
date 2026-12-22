@@ -8,6 +8,8 @@ export interface Words {
   allow: Say; raise: Say; light: Say;
   off: string; on: string; helpHand: string; help: string; skip: string;
   key: (k: string) => string;
+  /** ฉากสามมิติ: กำลังโหลด (ร้อยละ), โหลดพลาด, แสดงไม่ได้ */
+  fetching: (p: number) => string; retry: string; photo: string;
   loading: string; blocked: string; none: string; failed: string;
   does: Record<Mode, Record<Exclude<Lesson, 'hello' | 'light'>, Say>>;
   press: Record<'touch' | 'mouse', Say>; toggle: Record<'touch' | 'mouse', Say>;
@@ -19,6 +21,7 @@ const th: Words = {
   allow: ['กดอนุญาต', 'ให้ใช้กล้อง'], raise: ['แบมือ', 'หันเข้ากล้อง'], light: ['กำมือ', 'แล้วแบ'],
   off: 'ปิดกล้อง', on: 'ใช้มือ', helpHand: 'ดูท่ามือ', help: 'ดูวิธีเล่น', skip: 'ข้าม',
   key: (k) => `หรือกด ${k}`,
+  fetching: (p) => `กำลังโหลดภาพสามมิติ ${p}%`, retry: 'เน็ตมีปัญหา กำลังลองโหลดใหม่', photo: 'แสดงภาพสามมิติไม่ได้ จึงใช้ภาพถ่ายแทน',
   loading: 'กำลังเตรียมกล้อง', blocked: 'ไม่ได้เปิดกล้อง ทุกอย่างเล่นได้โดยไม่ใช้กล้อง', none: 'ไม่พบกล้อง ทุกอย่างเล่นได้โดยไม่ใช้กล้อง', failed: 'ตัวจับมือไม่พร้อม ทุกอย่างเล่นได้โดยไม่ใช้กล้อง',
   press: { touch: ['แตะค้างที่ต้น', 'แล้วไฟจะติด'], mouse: ['กดค้างที่ต้น', 'แล้วไฟจะติด'] },
   toggle: { touch: ['แตะค้างที่ต้น', 'ดับหรือจุดไฟ'], mouse: ['กดค้างที่ต้น', 'ดับหรือจุดไฟ'] },
@@ -35,6 +38,7 @@ const en: Words = {
   allow: ['Allow', 'the camera'], raise: ['Open your hand', 'to the camera'], light: ['Make a fist', 'then open it'],
   off: 'Camera off', on: 'Use my hand', helpHand: 'Show gestures', help: 'Show me how', skip: 'Skip',
   key: (k) => `or press ${k}`,
+  fetching: (p) => `Loading the 3D tree ${p}%`, retry: 'Connection trouble. Trying again.', photo: 'This device can’t show the 3D tree, so here is a photo.',
   loading: 'Getting the camera ready', blocked: 'The camera is off. Everything works without it.', none: 'No camera found. Everything works without one.', failed: 'Hand tracking isn’t available. Everything works without it.',
   press: { touch: ['Hold the tree', 'to light it'], mouse: ['Hold the tree', 'to light it'] },
   toggle: { touch: ['Hold the tree', 'lights on or off'], mouse: ['Hold the tree', 'lights on or off'] },

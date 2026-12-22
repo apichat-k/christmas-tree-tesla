@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -28,6 +29,8 @@ const cspPlugin = (): Plugin => ({
 export default defineConfig({
   base: '/christmas-tree-tesla/',
   plugins: [cspPlugin()],
+  // ใช้บอกความคืบหน้าของการโหลด (GitHub Pages บีบอัดไฟล์ Content-Length จึงใช้ไม่ได้)
+  define: { __TREE_BYTES__: statSync('public/tree.bin').size },
   worker: { format: 'es' },
   build: {
     target: 'es2022',

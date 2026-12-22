@@ -4,6 +4,7 @@ import { HandSession, type HandsState } from '../hands/session';
 import type { Touch } from '../input/touch';
 import { isCommand } from '../input/keys';
 import type { Commands, Hits } from '../show/commands';
+import type { WorldState } from '../scene/world';
 import type { Show } from '../show/show';
 import { TUNE } from '../show/tuning';
 import { GUIDE, Guide, type Lesson, type Mode, type View } from './guide';
@@ -61,7 +62,13 @@ export class Face {
   private invite = make('section', 'invite', make('h1'), make('div', 'row', this.go, this.alt), make('p', 'why', this.w.why));
   private wire = new Wire('open'); private text = make('p'); private key = make('p', 'key');
   private lesson = make('section', 'lesson', this.wire.svg, make('div', '', this.text, this.key));
-  private note = make('p', 'note');
+  private note = make('p', 'note'); private load = make('p', 'load');
+  private worldIs: WorldState = 'loading'; private flat = false;
+  /** ส่วนที่โหลดแล้ว 0–1 */
+  progress: () => number = () => 0;
+  onchoose: (mode: Mode) => void = () => {};
+  /** หน้าเปิดกำลังชวนให้ใช้มืออยู่ */
+  get inviting() { return this.scene === 'open' && this.camera; }
   private camWire = new Wire('open'); private camText = make('span');
   private cam = press('cam', this.camWire.svg, this.camText); private help = press('help');
   private bar = make('div', 'bar', this.cam, this.help);
@@ -75,7 +82,8 @@ export class Face {
     two(this.invite.querySelector('h1')!, w.invite);
     this.alt.firstElementChild!.textContent = coarse ? w.touch : w.mouse;
     this.text.setAttribute('role', 'status'); this.note.setAttribute('role', 'status');
-    this.root.append(this.invite, this.lesson, this.note, this.bar);
+    this.load.setAttribute('role', 'status');
+    this.root.append(this.invite, this.lesson, this.note, this.bar, this.load);
     document.body.append(this.root);
 
     this.guide.onend = () => memory.learn();
@@ -88,7 +96,7 @@ export class Face {
     // กดด้วยนิ้วหรือเมาส์แล้วไม่เก็บโฟกัสไว้ ไม่อย่างนั้น Space จะกดปุ่มแทนการสั่งไฟ
     const tapped = (b: HTMLButtonElement, run: (e: MouseEvent) => void) => b.addEventListener('click', (e) => { if (e.detail > 0) { b.blur(); if (!this.pressed || !b.contains(this.pressed)) return; } run(e); });
     tapped(this.cam, () => this.toggleCamera());
-    tapped(this.help, (e) => { if (this.guide.active) { this.guide.skip(); if (this.virgin) this.show.lamps(true); } else this.guide.start(this.hands?.active ? 'hand' : this.kind(e)); });
+    tapped(this.help, (e) => { if (this.guide.active) { this.guide.skip(); if (this.virgin) this.show.lamps(true); } else this.guide.start(this.hands?.active ? 'hand' : this.kind(e), this.order); });
 
     // ฟังก่อนตัวรับการแตะของฉาก: แตะที่ต้นตรง ๆ ก็คือเลือกเล่นด้วยการแตะ และการแตะนั้นใช้ได้เลย
     addEventListener('pointerdown', (e) => { this.pressed = e.target as Node; this.wake(); if (this.scene === 'open' && e.target === canvas) this.choose(e.pointerType === 'mouse' ? 'mouse' : 'touch'); }, { capture: true });
@@ -104,7 +112,7 @@ export class Face {
     this.fit();
     // ความกว้างข้อความเปลี่ยนเมื่อฟอนต์มาถึง
     void document.fonts.load('400 40px Anuphan', 'กa').then(() => this.fit());
-    void HandSession.camera().then((yes) => { this.camera = yes; this.label(); });
+    void HandSession.camera().then((yes) => { this.camera = yes && !this.flat; this.label(); });
     this.label();
   }
 
@@ -112,6 +120,16 @@ export class Face {
   attach(hands: HandSession, touch: Touch) {
     this.hands = hands; this.touch = touch;
     hands.onchange = (s) => this.changed(s);
+  }
+
+  /** ฉากสามมิติเปลี่ยนสถานะ ถ้าไม่มีแน่แล้วให้เหลือเฉพาะสิ่งที่ภาพถ่ายทำได้ */
+  world(s: WorldState) {
+    this.worldIs = s;
+    if (s !== 'none' || this.flat) return;
+    this.flat = true;
+    this.tell(this.w.photo, 9000);
+    this.guide.keep(GUIDE.flat);
+    if (!this.hands?.active) { this.camera = false; this.label(); }
   }
 
   private wake() { this.awake = performance.now(); }
@@ -165,6 +183,7 @@ export class Face {
   private choose(mode: Mode) {
     if (this.scene !== 'open') return;
     this.scene = 'play';
+    this.onchoose(mode);
     this.invite.classList.add('gone');
     setTimeout(() => { this.invite.hidden = true; }, 220);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -173,7 +192,7 @@ export class Face {
     if (mode === 'hand') void this.hands?.start();
     else this.show.lantern(0);
     // เคยเล่นแล้ว ไฟติดให้เลย ไม่สอนซ้ำ
-    if (known) { if (mode === 'hand') this.guide.start('hand', ['hello'], 500); this.show.lamps(true); } else this.guide.start(mode, GUIDE.order, 350);
+    if (known) { if (mode === 'hand') this.guide.start('hand', ['hello'], 500); this.show.lamps(true); } else this.guide.start(mode, this.order, 350);
     this.awake = 0;
   }
 
@@ -194,6 +213,7 @@ export class Face {
     g.pause(s === 'paused');
     this.label();
   }
+  private get order() { return this.flat ? GUIDE.flat : GUIDE.order; }
   private quiet() { this.noteTill = 0; }
   private tell(text: string, ms = 7000) { this.note.textContent = text; this.noteTill = performance.now() + ms; }
 
@@ -236,16 +256,26 @@ export class Face {
 
     const h = this.hands, c = h?.control, view = this.guide.tick(t, {
       asking: h?.state === 'asking', engaged: !!c?.engaged, fist: c?.pose === 'fist', starting: c?.starting ?? 0,
-      pressing: this.touch?.pressing ?? 0, dwelling: Math.max(c?.dwelling ?? 0, this.touch?.dwelling ?? 0), lit: show.lampsOn, climb, busy: show.busy,
+      pressing: this.touch?.pressing ?? 0, dwelling: Math.max(c?.dwelling ?? 0, this.touch?.dwelling ?? 0), lit: show.lampsOn, climb, busy: show.busy, flat: this.worldIs !== 'ready',
     });
     this.draw(view, dt);
 
     if (this.loadingAt && t - this.loadingAt > 2500) { this.tell(this.w.loading, 3000); this.loadingAt = 0; }
     if (h?.state === 'on' && this.note.textContent === this.w.loading) this.quiet();
     this.note.classList.toggle('shown', t < this.noteTill);
+    this.report(now);
     const awake = this.scene === 'play' && (t - this.awake < AWAKE || this.bar.contains(document.activeElement));
     this.bar.classList.toggle('awake', awake);
     this.help.textContent = this.guide.active ? this.w.skip : h?.active ? this.w.helpHand : this.w.help;
+  }
+
+  /** บอกความคืบหน้าเฉพาะเมื่อช้าจนสังเกตได้ ต้นไม้ในภาพถ่ายเล่นได้อยู่แล้วระหว่างนั้น */
+  private report(now: number) {
+    const s = this.worldIs, slow = now - this.born > 3500 && (s === 'loading' || s === 'retry');
+    this.load.classList.toggle('shown', slow);
+    if (!slow) return;
+    const text = s === 'retry' ? this.w.retry : this.w.fetching(Math.round(this.progress() * 100));
+    if (this.load.textContent !== text) this.load.textContent = text;
   }
 
   private opening(now: number) {
@@ -254,7 +284,7 @@ export class Face {
     // ไม่มีกล้องก็ไม่มีอะไรให้เลือก สอนท่าแรกด้วยการแตะได้เลย
     if (!this.camera) {
       this.scene = 'play'; this.invite.hidden = true;
-      if (memory.learned) this.show.lamps(true); else this.guide.start(this.pointer);
+      if (memory.learned) this.show.lamps(true); else this.guide.start(this.pointer, this.order);
       return;
     }
     this.invite.classList.add('said');

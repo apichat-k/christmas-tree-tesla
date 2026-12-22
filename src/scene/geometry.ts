@@ -78,21 +78,23 @@ export function collarGeometry() {
 }
 
 /** ฝาครอบลูกแก้ว หน่วยเป็นรัศมีลูก */
-export function capGeometry() {
+/** lean = จำนวนเหลี่ยมพอสำหรับลูกที่แขวนอยู่บนต้น ลูกที่หยิบมาดูใกล้ใช้แบบละเอียดเสมอ */
+export function capGeometry(lean = false) {
   const s = new Soup();
-  lathe(s, [[0.205, 0.955], [0.215, 0.975], [0.212, 1.085], [0.185, 1.112], [0.05, 1.118], [0.0, 1.118]], 48, 0.035, 14);
+  lathe(s, [[0.205, 0.955], [0.215, 0.975], [0.212, 1.085], [0.185, 1.112], [0.05, 1.118], [0.0, 1.118]], lean ? 14 : 48, lean ? 0 : 0.035, 14);
   const ring: THREE.Vector3[] = [];
-  for (let i = 0; i <= 20; i++) { const a = -Math.PI / 2 + (i / 20) * Math.PI * 2; ring.push(V(Math.cos(a) * 0.062, 1.165 + Math.sin(a) * 0.062, 0)); }
-  tube(s, ring, 0.014, 6);
+  const N = lean ? 9 : 20;
+  for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + (i / N) * Math.PI * 2; ring.push(V(Math.cos(a) * 0.062, 1.165 + Math.sin(a) * 0.062, 0)); }
+  tube(s, ring, 0.014, lean ? 3 : 6);
   return s.build();
 }
 
 /** ลวดแขวน: y 0–1 คือช่วงตรง (ยืดตามความยาวลวด) เกิน 1 คือห่วงคล้องกิ่ง หน่วยเมตร */
-export function hookGeometry() {
-  const s = new Soup(), path: THREE.Vector3[] = [];
-  for (let i = 0; i <= 5; i++) { const t = i / 5; path.push(V(0.0011 * Math.sin(t * 5), t, 0.0008 * Math.sin(t * 7))); }
-  for (let i = 1; i <= 10; i++) { const a = -Math.PI * 0.45 + (i / 10) * Math.PI * 1.65; path.push(V(0.0042 - 0.0042 * Math.cos(a + Math.PI * 0.45), 1 + 0.0042 * (Math.sin(a) + 1), 0)); }
-  tube(s, path, 0.00048, 5);
+export function hookGeometry(lean = false) {
+  const s = new Soup(), path: THREE.Vector3[] = [], A = lean ? 1 : 5, B = lean ? 6 : 10;
+  for (let i = 0; i <= A; i++) { const t = i / A; path.push(V(0.0011 * Math.sin(t * 5), t, 0.0008 * Math.sin(t * 7))); }
+  for (let i = 1; i <= B; i++) { const a = -Math.PI * 0.45 + (i / B) * Math.PI * 1.65; path.push(V(0.0042 - 0.0042 * Math.cos(a + Math.PI * 0.45), 1 + 0.0042 * (Math.sin(a) + 1), 0)); }
+  tube(s, path, 0.00048, lean ? 3 : 5);
   return s.build();
 }
 

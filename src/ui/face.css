@@ -62,6 +62,9 @@
 .note { position: absolute; left: var(--x); right: var(--x); bottom: calc(84px * var(--u)); margin: 0; color: var(--soft); text-shadow: 0 0 10px #0b0b0a; opacity: 0; transition: opacity .4s; }
 .note.shown { opacity: 1; }
 
+.load { position: absolute; left: var(--x); top: calc(36px * var(--u)); margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .6s; }
+.load.shown { opacity: 1; }
+
 .shown .wire[data-act='slide'] .hand { animation: slide 3.6s ease-in-out infinite; }
 .shown .wire[data-act='swipe'] .hand { animation: swipe 1.9s cubic-bezier(.5, 0, .1, 1) infinite; }
 .shown .wire[data-act='lift'] .hand { animation: lift 2.8s ease-in-out infinite; }

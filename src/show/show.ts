@@ -56,9 +56,12 @@ export function heartPoints(n: number): [number, number][] {
  */
 export class Show implements Commands, Hits {
   readonly drive: Drive;
-  readonly sway: Sway;
+  sway!: Sway;
+  tree!: TreeData;
   /** ผู้ใช้ขอให้ลดการเคลื่อนไหว: ไม่หมุนเอง ลมเบาลง */
   calm = false;
+  /** ยังโหลดต้นไม้สามมิติไม่เสร็จ: ไม่หมุนเอง ภาพนิ่งกับของจริงจะได้ซ้อนกันพอดี */
+  waiting = false;
   private aspect = 1.6; private half = 392;
   private fit = 1;
 
@@ -73,12 +76,27 @@ export class Show implements Commands, Hits {
   private ribbonT = -1; private heartT = -1;
   /** ระยะจริงจากกล้องถึงลูกที่กำลังลอย โฟกัสตามลูกไปตลอดทาง */
   private heroDepth = 1;
-  private aimed = -1; private aimLeft = 0; private glow: Float32Array;
+  private aimed = -1; private aimLeft = 0; private glow!: Float32Array;
   private heroId = -1; private wanted = -1; private holdS = new Spring(0, TUNE.hold.omega);
-  private out: Spring[]; private slot: Int32Array; private spots: [number, number][]; private role: Uint8Array; private was: Uint8Array; private last: Float32Array; private slip: Float32Array; private slipT: Float32Array; private center = { x: 0, y: 0, z: 0 };
+  private out!: Spring[]; private slot!: Int32Array; private spots!: [number, number][]; private role!: Uint8Array; private was!: Uint8Array; private last!: Float32Array; private slip!: Float32Array; private slipT!: Float32Array; private center = { x: 0, y: 0, z: 0 };
 
-  constructor(readonly tree: TreeData, spin: number) {
+  constructor(tree: TreeData, spin: number, waiting = false) {
+    if (waiting) { this.waiting = true; this.spinV = 0; }
+    this.drive = {
+      time: 0, spin, room: 1, studio: 1, shift: { x: 0, y: 0 },
+      cam: { y: 1, distance: TUNE.view.distance, pitch: TUNE.view.pitch, focus: TUNE.view.distance },
+      lamps: { line: TUNE.lamps.top, level: 1, front: 0 }, star: { gain: 1, beam: 0 },
+      hand: { x: 0, y: 1, z: 2, aimY: 1, power: 0, w: TUNE.hand.size, h: TUNE.hand.size }, ribbon: { head: 0, tail: 0, phase: 0, on: false },
+      snow: { fall: 0, cover: 0, driftX: 0, driftZ: 0 },
+      balls: new Float32Array(0), hero: -1, mirrorAt: null, bend: new Float32Array(0),
+    };
+    this.plant(tree);
+  }
+
+  /** ใส่ต้นไม้ เรียกซ้ำได้เมื่อต้นจริงโหลดเสร็จทีหลัง สถานะไฟ มุมกล้อง และหิมะเดินต่อไม่สะดุด */
+  plant(tree: TreeData) {
     const n = tree.ornaments;
+    this.tree = tree;
     this.sway = new Sway(tree);
     this.out = Array.from({ length: n }, () => new Spring(0, TUNE.hold.omega));
     this.slot = new Int32Array(n);
@@ -87,14 +105,8 @@ export class Show implements Commands, Hits {
     this.role = new Uint8Array(n);
     this.was = new Uint8Array(n);
     this.last = new Float32Array(n * 3); this.slip = new Float32Array(n * 3); this.slipT = new Float32Array(n);
-    this.drive = {
-      time: 0, spin, room: 1, studio: 1, shift: { x: 0, y: 0 },
-      cam: { y: 1, distance: TUNE.view.distance, pitch: TUNE.view.pitch, focus: TUNE.view.distance },
-      lamps: { line: TUNE.lamps.top, level: 1, front: 0 }, star: { gain: 1, beam: 0 },
-      hand: { x: 0, y: 1, z: 2, aimY: 1, power: 0, w: TUNE.hand.size, h: TUNE.hand.size }, ribbon: { head: 0, tail: 0, phase: 0, on: false },
-      snow: { fall: 0, cover: 0, driftX: 0, driftZ: 0 },
-      balls: new Float32Array(n * BALL), hero: -1, mirrorAt: null, bend: this.sway.bend,
-    };
+    this.heroId = this.wanted = this.aimed = -1;
+    this.drive.balls = new Float32Array(n * BALL); this.drive.bend = this.sway.bend;
   }
 
   /** ขนาดจอเป็น CSS px */
@@ -166,11 +178,12 @@ export class Show implements Commands, Hits {
   snow() { this.fallLeft = TUNE.snow.fall; }
   star() { this.beamLeft = TUNE.star.beamHold; this.stepBack(); }
   ribbon() {
+    if (!this.tree.branches) return;
     if (this.ribbonT >= 0 && this.ribbonT < TUNE.ribbon.head) return;
     this.ribbonT = 0; this.drive.ribbon.phase = -this.drive.spin; this.stepBack();
   }
   heart() {
-    if (this.heartT >= 0) return;
+    if (this.heartT >= 0 || !this.tree.ornaments) return;
     this.drop(); this.stepBack();
     this.heartT = 0;
     // จับคู่ลูกแก้วกับตำแหน่งตามมุมรอบจุดกลาง ทางลอยจึงไม่ไขว้กัน
@@ -278,7 +291,7 @@ export class Show implements Commands, Hits {
       d.spin = this.follow + (p + k) * e;
       this.spinV = (this.spinV - w * k) * e;
     } else {
-      const idle = this.calm || this.holding || this.heartT >= 0 ? 0 : TUNE.turn.idle * lerp(1, 0.2, this.zoomS.x), T = TUNE.turn.coast, e = Math.exp(-dt / T);
+      const idle = this.calm || this.waiting || this.holding || this.heartT >= 0 ? 0 : TUNE.turn.idle * lerp(1, 0.2, this.zoomS.x), T = TUNE.turn.coast, e = Math.exp(-dt / T);
       d.spin += idle * dt + (this.spinV - idle) * T * (1 - e);
       this.spinV = idle + (this.spinV - idle) * e;
     }
