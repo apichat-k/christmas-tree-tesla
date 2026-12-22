@@ -18,6 +18,7 @@ const KEYS: Record<string, (c: Commands & Hits) => void> = {
   KeyR: (c) => c.ribbon(),
   KeyH: (c) => c.heart(),
 };
+export const isCommand = (code: string) => code in KEYS;
 /** ปุ่มที่กดค้างแล้วทำซ้ำได้ */
 const REPEAT = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']);
 

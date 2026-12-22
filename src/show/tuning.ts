@@ -17,5 +17,7 @@ export const TUNE = {
   hold: { omega: 4.6, screen: 0.17, zoom: 0.36 },
   heart: { hold: 4.2, stagger: 0.035, omega: 3.9, y: 1.14, z: 0.98, size: 0.52 },
   ribbon: { head: 2.7, tailAfter: 1.7, tail: 2.9 },
+  /** ฉากเปิดในความมืด: ความเร็วที่ไฟสตูดิโอขึ้น ที่ต้นเลื่อนกลับกลาง และแสงจากปุ่ม (อยู่หลังแนวต้นจึงเป็นแสงขอบ ยกพ้นพื้น กำลังตอนปกติและตอนชี้) */
+  open: { studio: 1.7, shift: 2.7, lantern: 4.5, z: -0.75, lift: 0.3, idle: 105, hover: 270 },
   snow: { fall: 14, build: 17, rest: 7, melt: 24 },
 } as const;

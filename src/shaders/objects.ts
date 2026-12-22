@@ -79,7 +79,7 @@ vec3 ornEnv(vec3 p, vec3 d, float rough){
   if (vInfo.w > 0.0) t = mix(t, textureLod(uHero, d, 0.0), vInfo.w);
   float lit = lampLevel(p.y + d.y * mix(0.2, 0.9, vInfo.w));
   vec3 near = t.r * lit * vec3(1.02, 1.0, 0.22) + t.g * uRoom * vec3(0.62, 1.12, 0.52) + t.b * lit * vec3(1.0, 0.60, 0.27);
-  vec3 card = vec3(0.50, 0.49, 0.47) * gCard * ss(-0.35, 1.0, dot(d, normalize(vec3(-uBackDir.x, 0.30, -uBackDir.z))));
+  vec3 card = vec3(0.50, 0.49, 0.47) * mix(0.22, 1.0, uStudio) * gCard * ss(-0.35, 1.0, dot(d, normalize(vec3(-uBackDir.x, 0.30, -uBackDir.z))));
   return mix(studioEnv(p, d, rough) + card, near, t.a);
 }
 /** ภาพดวงไฟใกล้เคียงบนผิวแก้ว เป็นจุดคมมีขนาดจริง */

@@ -1,0 +1,95 @@
+/*
+ * ตัวอักษรสามขนาด: ใหญ่ (คำเชิญและคำสอน) กลาง (ปุ่มหลัก) เล็ก (ที่เหลือทั้งหมด) สองน้ำหนัก 400 กับ 500
+ * --u ขยายตามจอใหญ่ ไม่ย่อต่ำกว่า 1 ตัวเล็กสุดจึงไม่ต่ำกว่า 18px และจุดแตะไม่ต่ำกว่า 64px
+ */
+:root { --u: 1; --big: calc(40px * var(--u)); --mid: calc(22px * var(--u)); --small: calc(18px * var(--u)); --x: calc(72px * var(--u)); --ink: #efeae0; --soft: #cfc8ba; --cold: #7d6847; --hot: #ffd2a1; --plate: #12110f; }
+:root.tight { --big: 34px; --x: 40px; }
+.face { position: fixed; inset: 0; pointer-events: none; font: 400 var(--small)/1.5 Anuphan, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; }
+.face button { pointer-events: auto; margin: 0; border: 0; border-radius: 3px; font: inherit; color: inherit; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.face button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.face [hidden] { display: none !important; }
+.face span { display: block; }
+
+.wire { display: block; flex: none; overflow: visible; fill: none; stroke: var(--cold); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.wire path { transition: d .3s cubic-bezier(.4, 0, .2, 1), stroke .3s; }
+.wire .hot { stroke: var(--hot); }
+.wire .inner { animation: ink .22s .16s both; }
+.wire.lit .inner path, .wire.lit .bauble path { stroke: var(--hot); }
+.wire .bauble { opacity: 0; transition: opacity .25s; }
+.wire[data-act='hang'] .bauble { opacity: 1; }
+@keyframes ink { from { opacity: 0; } }
+
+/* ---------- เปิดหน้า ---------- */
+.invite { position: absolute; left: var(--x); right: var(--x); bottom: var(--x); }
+.invite h1 { margin: 0; font: 400 var(--big)/1.28 Anuphan, sans-serif; }
+.wide .invite h1 span { display: inline; }
+.wide .invite h1 span + span::before { content: ' '; }
+.invite .row { display: flex; align-items: center; gap: calc(12px * var(--u)); margin-top: calc(28px * var(--u)); }
+.invite .why { margin: calc(18px * var(--u)) 0 0; color: var(--soft); max-width: 34em; }
+.tight .invite .why { max-width: 19em; }
+/* จอแคบ แสงบนพื้นตกหลังตัวเลือกรองพอดี */
+.tight .alt { color: var(--ink); }
+.face .go { display: flex; align-items: center; gap: calc(18px * var(--u)); height: calc(84px * var(--u)); padding: 0 calc(34px * var(--u)) 0 calc(24px * var(--u)); font-weight: 500; font-size: var(--mid); line-height: 1; color: #1a1816; background: radial-gradient(120% 150% at 50% 45%, #fbf6ec 30%, #d9d1c3 100%); }
+.face .go .wire { height: calc(50px * var(--u)); stroke: #1a1816; stroke-width: 2.9; }
+.face .alt { height: calc(84px * var(--u)); padding: 0 calc(20px * var(--u)); line-height: 1; color: var(--soft); }
+.alt span { padding-bottom: 6px; border-bottom: 1px solid #857c6c; }
+.alt:hover span, .alt:focus-visible span { color: var(--ink); border-color: var(--ink); }
+
+/* แต่ละชิ้นเข้ามาคนละแบบคนละเวลา: คำเชิญปรากฏ ปุ่มติดเหมือนไฟ ที่เหลือตามมาเงียบ ๆ */
+.invite h1 { opacity: 0; transition: opacity .7s; }
+.invite:not(.on) button { visibility: hidden; }
+.invite .alt, .invite .why { opacity: 0; transition: opacity .5s; }
+.invite.said h1 { opacity: 1; }
+.invite.on .go { animation: strike .5s both; }
+.invite.on .alt { opacity: 1; transition-delay: .35s; }
+.invite.on .why { opacity: 1; transition-delay: .5s; }
+.invite.gone { opacity: 0; transition: opacity .2s; }
+.invite.gone button { pointer-events: none; }
+@keyframes strike { 0% { filter: brightness(.12); } 18% { filter: brightness(.5); } 30% { filter: brightness(.34); } 100% { filter: brightness(1); } }
+
+/* ---------- สอนทีละท่า ---------- */
+.lesson { position: absolute; left: var(--x); bottom: calc(120px * var(--u)); display: flex; align-items: flex-end; gap: calc(26px * var(--u)); opacity: 0; transition: opacity .25s; }
+.lesson.shown { opacity: 1; transition: opacity .45s; }
+.lesson .wire { height: calc(150px * var(--u)); }
+.lesson.over p { padding: 0 .4em; background: var(--plate); text-shadow: none; }
+/* จอแคบ: ลวดอยู่เหนือข้อความ ต้นไม้จึงไม่ต้องหลบไกล */
+.tight .lesson { flex-direction: column; align-items: flex-start; gap: 14px; }
+.tight .lesson .wire { height: 104px; }
+.measure { position: absolute; visibility: hidden; white-space: nowrap; font: 400 var(--big)/1 Anuphan, sans-serif; }
+.lesson p { margin: 0; font: 400 var(--big)/1.28 Anuphan, sans-serif; text-shadow: 0 0 20px #0b0b0a, 0 0 44px #0b0b0a; }
+.lesson .key { font: 400 var(--small)/1.5 Anuphan, sans-serif; color: var(--soft); margin-top: 6px; }
+.lesson b { font-weight: 500; color: var(--ink); }
+.note { position: absolute; left: var(--x); right: var(--x); bottom: calc(84px * var(--u)); margin: 0; color: var(--soft); text-shadow: 0 0 10px #0b0b0a; opacity: 0; transition: opacity .4s; }
+.note.shown { opacity: 1; }
+
+.shown .wire[data-act='slide'] .hand { animation: slide 3.6s ease-in-out infinite; }
+.shown .wire[data-act='swipe'] .hand { animation: swipe 1.9s cubic-bezier(.5, 0, .1, 1) infinite; }
+.shown .wire[data-act='lift'] .hand { animation: lift 2.8s ease-in-out infinite; }
+.shown .wire[data-act='press'] .hand { animation: press 2.2s ease-in-out infinite; }
+.shown .wire[data-act='spread'] .hand { animation: grow 2.6s ease-in-out infinite; transform-origin: 14px 40px; }
+.shown .wire[data-act='wheel'] .inner path:first-child { animation: wheel 1.5s ease-in-out infinite; }
+@keyframes slide { 0%, 100% { transform: translateX(-9px); } 50% { transform: translateX(9px); } }
+@keyframes swipe { 0%, 30% { transform: translateX(-12px); } 58%, 84% { transform: translateX(14px); } 100% { transform: translateX(-12px); } }
+@keyframes lift { 0%, 12% { transform: translateY(9px); } 70%, 88% { transform: translateY(-9px); } 100% { transform: translateY(9px); } }
+@keyframes press { 0%, 22%, 100% { transform: none; } 36%, 78% { transform: translateY(5px) scale(.965); } }
+@keyframes grow { 0%, 15%, 100% { transform: scale(.88); } 60%, 85% { transform: scale(1.04); } }
+@keyframes wheel { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-5px); } }
+
+/* ---------- ตัวควบคุม โผล่เมื่อแตะจอหรือขยับเมาส์ ---------- */
+.bar { opacity: 0; transition: opacity .5s; }
+.bar button { position: absolute; bottom: calc(20px * var(--u)); display: flex; align-items: center; gap: 12px; min-width: calc(64px * var(--u)); height: calc(64px * var(--u)); padding: 0 calc(20px * var(--u)); line-height: 1; background: var(--plate); }
+.bar .wire { height: calc(34px * var(--u)); stroke-width: 3.4; }
+.bar .cam { left: calc(24px * var(--u)); }
+.bar .help { right: calc(24px * var(--u)); }
+.bar.awake { opacity: 1; transition-duration: .2s; }
+/* กล้องเปิดอยู่ ปุ่มปิดต้องเห็นเสมอ */
+.bar.filming { opacity: 1; }
+.bar .help { opacity: 0; visibility: hidden; transition: opacity .5s, visibility .5s; }
+.bar.awake .help { opacity: 1; visibility: visible; transition-duration: .2s; }
+.bar.filming:not(.awake) .cam { opacity: .66; }
+.bar .cam { transition: opacity .5s; }
+.bar:not(.awake, .filming) button { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .face *, .face *::before { animation: none !important; transition-duration: .01s !important; transition-delay: 0s !important; }
+}

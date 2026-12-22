@@ -59,6 +59,7 @@ export class Stage {
   private lastHand = '';
   private readonly handCam = new THREE.PerspectiveCamera(104, 1, 0.12, 9);
   private fixed = false;
+  private offset = '';
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly tree: TreeData, q: Quality) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -92,7 +93,7 @@ export class Stage {
       uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowMatV: { value: new THREE.Matrix4() }, uShadowRadius: { value: 0.0075 },
       uTiles: { value: null }, uTileGrid: { value: new THREE.Vector2(6, 5) },
       uReflect: { value: null }, uReflectLod: { value: 1 }, uReflectTexel: { value: new THREE.Vector2() }, uInvViewProj: { value: new THREE.Matrix4() },
-      uFront: { value: 0 }, uRoom: { value: 1 }, uStar: { value: new THREE.Vector2(1, 0) }, uStarLight: { value: new THREE.Vector4(tree.star[0], tree.star[1] + 0.108, tree.star[2], 0) },
+      uFront: { value: 0 }, uRoom: { value: 1 }, uStudio: { value: 1 }, uStar: { value: new THREE.Vector2(1, 0) }, uStarLight: { value: new THREE.Vector4(tree.star[0], tree.star[1] + 0.108, tree.star[2], 0) },
       uRibbon: { value: new THREE.Vector4() }, uCover: { value: 0 }, uHero: { value: null },
       uShadow2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() },
       uFlake: { value: new THREE.Vector4() }, uFlakeLens: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() },
@@ -202,10 +203,14 @@ export class Stage {
   readonly lights: RectLight[] = LOOK.lights.map((l) => ({ ...l, at: [...l.at], aim: [...l.aim], color: [...l.color] }) as RectLight);
   /** ไฟสตูดิโอถอยให้แสงที่เป็นตัวเอก 1 = ปกติ */
   private room = 1;
+  /** 0 = ฉากเปิด เหลือแค่แสงขอบ */
+  private studio = 1;
   private applyLights() {
-    this.U.uRoom!.value = this.room;
-    (this.U.uAmbTop!.value as THREE.Vector3).set(...LOOK.ambientTop).multiplyScalar(0.35 + 0.65 * this.room);
-    (this.U.uAmbLow!.value as THREE.Vector3).set(...LOOK.ambientLow).multiplyScalar(0.35 + 0.65 * this.room);
+    const s = this.studio, soft = 0.015 + 0.985 * s;
+    this.U.uStudio!.value = s;
+    this.U.uRoom!.value = this.room * (0.06 + 0.94 * s);
+    (this.U.uAmbTop!.value as THREE.Vector3).set(...LOOK.ambientTop).multiplyScalar((0.35 + 0.65 * this.room) * soft);
+    (this.U.uAmbLow!.value as THREE.Vector3).set(...LOOK.ambientLow).multiplyScalar((0.35 + 0.65 * this.room) * soft);
     const { uLC, uLU, uLV, uLE, uLI } = this.U as Record<string, { value: THREE.Vector3[] }>;
     const back = new THREE.Vector3(0.12, 0, -1).applyAxisAngle(Y, -this.spin).normalize();
     (this.U.uBackDir!.value as THREE.Vector3).copy(back);
@@ -219,7 +224,7 @@ export class Stage {
       uLU!.value[i]!.copy(u).multiplyScalar(l.w / 2).applyAxisAngle(Y, -this.spin);
       uLV!.value[i]!.copy(v).multiplyScalar(l.h / 2);
       if (this.spin) uLV!.value[i]!.applyAxisAngle(Y, -this.spin);
-      const dim = i === 0 ? this.room : i === 3 ? 1 : 0.4 + 0.6 * this.room;
+      const dim = i === 0 ? this.room * s : i === 3 ? 1 : (0.4 + 0.6 * this.room) * (0.46 + 0.54 * s);
       uLE!.value[i]!.set(...l.color).multiplyScalar(l.power * dim);
       uLI!.value[i]!.set(...l.color).multiplyScalar(E * dim);
     });
@@ -392,8 +397,8 @@ export class Stage {
     twig.frustumCulled = trunk.frustumCulled = false;
     scene.add(twig, trunk);
 
-    const room = this.room;
-    this.room = 1; this.applyLights(); // ภาพสะท้อนเก็บที่แสงสตูดิโอเต็ม แล้วค่อยหรี่ใน shader
+    const room = this.room, studio = this.studio;
+    this.room = this.studio = 1; this.applyLights(); // ภาพสะท้อนเก็บที่แสงสตูดิโอเต็ม แล้วค่อยหรี่ใน shader
     const wave = this.wave.clone(), keepU = { front: U.uFront!.value as number, cover: U.uCover!.value as number, star: (U.uStarLight!.value as THREE.Vector4).w, rib: (U.uRibbon!.value as THREE.Vector4).w };
     const hand = (U.uLI!.value as THREE.Vector3[])[3]!, handWas = hand.clone();
     this.wave.set(-1, 0.1, 1, 1);
@@ -426,7 +431,7 @@ export class Stage {
     rt.dispose(); field.dispose(); twig.geometry.dispose(); mats.forEach((m) => m.dispose());
     U.uTiles!.value = tiles.texture;
     this.captured = true;
-    this.room = room; this.applyLights();
+    this.room = room; this.studio = studio; this.applyLights();
   }
 
   // ------------------------------------------------------------ ภาพสะท้อนของลูกที่ลอยออกมา
@@ -515,7 +520,10 @@ export class Stage {
     if (fx.beam.visible) (fx.beam.material as THREE.ShaderMaterial).uniforms.uStar = { value: new THREE.Vector2(d.star.gain, glow) };
     fx.flakes.visible = d.snow.fall > 0.004;
     fx.pillow.visible = d.snow.cover > 0.02;
-    this.room = d.room;
+    this.room = d.room; this.studio = d.studio;
+    const w = this.canvas.clientWidth || innerWidth, hh = this.canvas.clientHeight || innerHeight, sx = Math.abs(d.shift.x) > 1e-4 ? d.shift.x : 0, sy = Math.abs(d.shift.y) > 1e-4 ? d.shift.y : 0;
+    if (sx || sy) this.camera.setViewOffset(w, hh, -sx * w, sy * hh, w, hh); else if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    this.offset = `${sx.toFixed(4)},${sy.toFixed(4)}`;
     (U.uFlake!.value as THREE.Vector4).set(d.snow.fall, d.snow.driftX, d.snow.driftZ, d.time);
     (this.branchTex.image.data as unknown as Float32Array).set(d.bend);
     this.branchTex.needsUpdate = true;
@@ -560,7 +568,7 @@ export class Stage {
     if (!this.captured) this.capture();
     if (d.mirrorAt) this.mirror(d.mirrorAt); else this.heroFaces = 0;
 
-    const viewKey = `${this.spin.toFixed(4)}|${this.camera.position.toArray().map((v) => v.toFixed(3)).join()}|${this.camera.quaternion.toArray().map((v) => v.toFixed(4)).join()}|${this.camera.fov}`;
+    const viewKey = `${this.spin.toFixed(4)}|${this.camera.position.toArray().map((v) => v.toFixed(3)).join()}|${this.camera.quaternion.toArray().map((v) => v.toFixed(4)).join()}|${this.camera.fov}|${this.offset}`;
     if (viewKey !== this.lastView) {
       this.lastView = viewKey;
       field.fillView(vp, cam, U.uPixel!.value as number, q);

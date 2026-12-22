@@ -19,6 +19,7 @@ uniform float uTime;
 uniform vec4 uWave;         // แนวไล่ไฟ: ความสูง, ความนุ่ม, ค่าใต้แนว, ค่าเหนือแนว
 uniform float uLampPower;
 uniform float uFront;        // แนวไฟกำลังไต่ขึ้น 0–1
+uniform float uStudio;       // ไฟสตูดิโอทั้งชุด 0 = เหลือแค่แสงขอบ
 uniform float uRoom;         // ไฟสตูดิโอหรี่ลงเมื่อมีแสงอื่นเป็นตัวเอก
 
 // smoothstep มาตรฐานไม่รับประกันผลเมื่อ a > b จึงนิยามเอง
@@ -47,7 +48,7 @@ vec3 backdrop(vec3 d){
   float side = dot(d.xz, uBackDir.xz) / max(length(d.xz), 1e-3);
   float a = acos(clamp(side, -1.0, 1.0));
   float glow = exp(-a * a * 13.0) * exp(-pow(d.y - 0.02, 2.0) * 20.0);
-  return vec3(0.0030, 0.0029, 0.0028) + vec3(0.0300, 0.0283, 0.0258) * glow * (0.35 + 0.65 * uRoom);
+  return vec3(0.0030, 0.0029, 0.0028) + vec3(0.0300, 0.0283, 0.0258) * glow * (0.35 + 0.65 * uRoom) * (0.55 + 0.45 * uStudio);
 }
 
 /** ภาพสตูดิโอที่มองจากจุด p ไปทิศ d ใช้กับผิวสะท้อนทุกชนิด */

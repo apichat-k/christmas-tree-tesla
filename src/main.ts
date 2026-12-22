@@ -6,12 +6,13 @@ import { Governor, pickTier, QUALITY, type Tier } from './scene/quality';
 import { Stage } from './scene/stage';
 import { Show } from './show/show';
 import { parseTree } from './tree/format';
-import { cameraButton } from './ui/camera-button';
+import { Face } from './ui/face';
 
 /**
  * การแตะ เมาส์ คีย์บอร์ด และมือหน้ากล้อง สั่งผ่านชุดคำสั่งกลางใน show/commands.ts
  * ?q=high|mid|low ล็อกคุณภาพ  ?stats แสดงตัวเลขรวมค่าการจับมือ  ?lamps=0 เริ่มแบบไฟดับ
  * ?flip สลับซ้ายขวาของกล้อง ใช้ถ้ามือไปคนละทางกับแสง
+ * ?play ข้ามหน้าเปิด ไฟติดอยู่แล้ว  ?lang=th|en
  * สำหรับถ่ายภาพ: ?still ภาพนิ่ง  ?view=near|star|base ตรึงมุมกล้อง  ?spin= มุมต้น
  */
 const params = new URLSearchParams(location.search);
@@ -35,6 +36,9 @@ async function start() {
     if (shot.ornament !== undefined) target.add(stage.ornament(shot.ornament, show.drive.spin));
     stage.aim(target, shot.yaw, shot.pitch, shot.distance, shot.fov, shot.focus);
   }
+  // หน้าเปิดตั้งฉากเป็นห้องมืดก่อนวาดเฟรมแรก
+  const face = still || view !== 'full' ? undefined : new Face(show, canvas, () => show.calm, params.has('play'));
+  const cmd = face?.cmd ?? show;
   const resize = () => show.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
   addEventListener('resize', resize);
   resize();
@@ -70,15 +74,15 @@ async function start() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); alive = false; stage.suspend(); });
   canvas.addEventListener('webglcontextrestored', () => { stage.resume(); stage.warm(); alive = true; last = 0; requestAnimationFrame(loop); });
 
-  const tick = bindInput(canvas, show);
-  const hands = new HandSession(show, new URL(import.meta.env.BASE_URL, location.href).href);
+  const { tick, touch } = bindInput(canvas, cmd);
+  const hands = new HandSession(cmd, new URL(import.meta.env.BASE_URL, location.href).href);
   if (params.has('flip')) hands.control.mirrored = !hands.control.mirrored;
   const fit = () => hands.control.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
   addEventListener('resize', fit);
   fit();
   // แตะจออยู่ การแตะมาก่อนมือ
   for (const ev of ['pointerdown', 'pointermove'] as const) canvas.addEventListener(ev, (e) => { if (e.buttons || e.pointerType !== 'mouse') hands.control.yield(performance.now()); });
-  const button = !still && HandSession.supported ? cameraButton(hands) : undefined;
+  face?.attach(hands, touch);
 
   let stats: HTMLElement | undefined;
   if (params.has('stats')) {
@@ -94,9 +98,9 @@ async function start() {
     born ||= now;
     tick(now);
     hands.tick(performance.now());
-    button?.(now);
+    face?.tick(now);
     show.update(still ? 0 : dt / 1000);
-    stage.fade = still ? 1 : Math.min(1, (now - born) / 1600) ** 2;
+    stage.fade = still ? 1 : Math.min(1, (now - born) / 1600) ** 2 * (face?.veil ?? 1);
     stage.render(show.drive);
     if (!locked && !still) { governor.frame(dt); settle(); } else governor.measure(dt);
     if (stats && now - statAt > 500) {
@@ -111,7 +115,7 @@ async function start() {
   if (import.meta.env.DEV || params.has('debug')) {
     // เดินเวลาแบบแน่นอนแล้ววาดเฟรมเดียว ใช้ตรวจภาพเอฟเฟกต์ ณ เวลาที่ต้องการ
     const step = (sec: number, each?: () => void) => { for (let t = 0; t < sec - 1e-6; t += 1 / 60) { each?.(); show.update(1 / 60); } };
-    Object.assign(window, { __stage: stage, __show: show, __hands: hands, __step: step, __draw: () => stage.render(show.drive) });
+    Object.assign(window, { __stage: stage, __show: show, __hands: hands, __face: face, __step: step, __draw: () => stage.render(show.drive) });
   }
 }
 

@@ -38,6 +38,13 @@ export class Touch {
   constructor(private readonly cmd: Commands & Hits) {}
   resize(w: number, h: number) { this.w = w; this.h = h; }
 
+  /** ความคืบหน้า 0–1 ของการแตะค้างที่ต้น และของการแตะค้างสองนิ้ว */
+  get pressing() {
+    const f = this.mode === 'press' && !this.cmd.holding ? this.fingers.values().next().value : undefined;
+    return f && this.cmd.onTree(this.sx(f.x), this.sy(f.y)) ? Math.min(1, this.held / TOUCH.hold) : 0;
+  }
+  get dwelling() { return this.mode === 'two' && this.pinch.still ? Math.min(1, this.held / TOUCH.twoHold) : 0; }
+
   private sx(x: number) { return (x - this.w / 2) / (this.h / 2); }
   private sy(y: number) { return (this.h / 2 - y) / (this.h / 2); }
   private light(x: number, y: number) { this.cmd.light(this.sx(x), this.sy(y)); }

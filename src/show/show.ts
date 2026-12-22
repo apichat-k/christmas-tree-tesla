@@ -19,6 +19,10 @@ export interface Drive {
   spin: number;
   /** ไฟสตูดิโอถอยให้เอฟเฟกต์ 1 = ปกติ */
   room: number;
+  /** ไฟสตูดิโอทั้งชุด 0 = มืด เหลือแค่แสงขอบ, 1 = ปกติ */
+  studio: number;
+  /** เยื้องภาพ เป็นสัดส่วนของความกว้างและความสูงจอ ขวาและขึ้นเป็นบวก */
+  shift: { x: number; y: number };
   cam: { y: number; distance: number; pitch: number; focus: number };
   /** แนวไฟประดับ: ความสูงของแนว, ระดับใต้แนว, ความเร็วที่กำลังไต่ 0–1 */
   lamps: { line: number; level: number; front: number };
@@ -63,6 +67,8 @@ export class Show implements Commands, Hits {
   private lit = true; private lineV = 0;
   private starS = new Spring(1, TUNE.star.omega, TUNE.star.zeta); private beamS = new Spring(0, TUNE.star.beamOmega); private beamLeft = 0;
   private handX = new Spring(0, TUNE.hand.omega); private handY = new Spring(0, TUNE.hand.omega); private handP = new Spring(0, TUNE.hand.fadeIn); private handOn = false; private modest = 0;
+  private studioS = new Spring(1, TUNE.open.studio); private shiftX = new Spring(0, TUNE.open.shift); private shiftY = new Spring(0, TUNE.open.shift);
+  private lampS = new Spring(0, TUNE.open.lantern); private lampP = new Spring(0, 7); private lampAt = { x: 0, y: 0, w: 1, h: 1 };
   private fallS = new Spring(0, 1.3); private fallLeft = 0; private restLeft = 0;
   private ribbonT = -1; private heartT = -1;
   /** ระยะจริงจากกล้องถึงลูกที่กำลังลอย โฟกัสตามลูกไปตลอดทาง */
@@ -82,7 +88,7 @@ export class Show implements Commands, Hits {
     this.was = new Uint8Array(n);
     this.last = new Float32Array(n * 3); this.slip = new Float32Array(n * 3); this.slipT = new Float32Array(n);
     this.drive = {
-      time: 0, spin, room: 1,
+      time: 0, spin, room: 1, studio: 1, shift: { x: 0, y: 0 },
       cam: { y: 1, distance: TUNE.view.distance, pitch: TUNE.view.pitch, focus: TUNE.view.distance },
       lamps: { line: TUNE.lamps.top, level: 1, front: 0 }, star: { gain: 1, beam: 0 },
       hand: { x: 0, y: 1, z: 2, aimY: 1, power: 0, w: TUNE.hand.size, h: TUNE.hand.size }, ribbon: { head: 0, tail: 0, phase: 0, on: false },
@@ -101,6 +107,14 @@ export class Show implements Commands, Hits {
     this.handOn = true;
   }
   lightOff() { this.handOn = false; }
+
+  // ------------------------------------------------------------ ฉากเปิด
+  /** หรี่ไฟสตูดิโอเหลือแค่แสงขอบ now = ไม่ต้องไล่ */
+  studio(level: number, now = false) { this.studioS.to = level; if (now) this.studioS.set(level); }
+  /** เยื้องต้นไม้ไปข้าง ๆ เพื่อเปิดที่ให้ข้อความ */
+  shift(x: number, y: number, now = false) { this.shiftX.to = x; this.shiftY.to = y; if (now) { this.shiftX.set(x); this.shiftY.set(y); } }
+  /** แสงจากปุ่มบนจอ: x, y คือจุดกลางปุ่ม w, h คือขนาด หน่วยครึ่งความสูงจอ power 0 = ดับ */
+  lantern(power: number, at?: { x: number; y: number; w: number; h: number }) { this.lampP.to = power; if (at) this.lampAt = at; }
 
   grab() { if (this.held) return; this.held = true; this.follow = this.drive.spin; }
   turn(dx: number) {
@@ -166,6 +180,11 @@ export class Show implements Commands, Hits {
     balls.forEach((b, k) => { this.slot[b.i] = spots[k]!.i; });
   }
 
+  /** ครึ่งความกว้างของต้นบนจอเมื่อมองเต็มต้น หน่วยครึ่งความสูงจอ */
+  get footprint() { return 0.78 / (TAN * TUNE.view.distance * this.fit); }
+  /** ซูมเข้าไปใกล้กว่ามุมเต็มต้น */
+  get close() { return this.zoomS.to > 0.12; }
+
   get holding() { return this.wanted >= 0; }
   drop() { this.wanted = -1; }
   aim(x: number, y: number, reach?: number) { this.aimed = this.holding || this.heartT >= 0 ? -1 : this.ballAt(x, y, reach); this.aimLeft = 0.25; }
@@ -198,7 +217,9 @@ export class Show implements Commands, Hits {
     const c = this.drive.cam, cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     return { y: Math.max(0.12, c.y + sp * c.distance), z: cp * c.distance, cp, sp };
   }
-  /** พิกัดโลก → จอ (หน่วยครึ่งความสูง) กับระยะลึก */
+  private get ox() { return this.drive.shift.x * 2 * this.aspect; }
+  private get oy() { return this.drive.shift.y * 2; }
+  /** พิกัดโลก → จอ (หน่วยครึ่งความสูง) กับระยะลึก ก่อนเยื้องภาพ */
   private project(x: number, y: number, z: number) {
     const k = this.camera(), dy = y - k.y, dz = z - k.z, depth = -(dy * k.sp + dz * k.cp);
     return { x: x / (depth * TAN), y: (dy * k.cp - dz * k.sp) / (depth * TAN), depth };
@@ -208,7 +229,7 @@ export class Show implements Commands, Hits {
     for (let i = 0; i < this.tree.ornaments; i++) {
       const [hx, hy, hz] = this.sway.hang(i), r = o[i * 12 + 3]!, [x, y, z] = this.toWorld(hx, hy - o[i * 12 + 5]! - r * 1.225, hz);
       if (z < 0.35 * Math.hypot(x, z) - 0.12) continue;
-      const p = this.project(x, y, z);
+      const p = this.project(x, y, z); p.x += this.ox; p.y += this.oy;
       if (p.depth < 0.15 || Math.abs(p.y) > 1.02 || Math.abs(p.x) > this.aspect * 1.02) continue;
       list.push({ id: i, x: p.x, y: p.y, r: r / (p.depth * TAN) });
     }
@@ -226,10 +247,10 @@ export class Show implements Commands, Hits {
   }
   onStar(x: number, y: number) {
     const s = this.tree.star, p = this.project(s[0], s[1] + 0.108, s[2]);
-    return p.depth > 0 && Math.hypot(p.x - x, p.y - y) < Math.max(0.1 / (p.depth * TAN), 36 / this.half);
+    return p.depth > 0 && Math.hypot(p.x + this.ox - x, p.y + this.oy - y) < Math.max(0.1 / (p.depth * TAN), 36 / this.half);
   }
   onTree(x: number, y: number) {
-    const c = this.drive.cam, wy = c.y + y * TAN * c.distance, wx = Math.abs(x) * TAN * c.distance;
+    const c = this.drive.cam, wy = c.y + (y - this.oy) * TAN * c.distance, wx = Math.abs(x - this.ox) * TAN * c.distance;
     return wy > 0.28 && wy < 2.25 && wx < treeRadius(wy) + 0.06;
   }
 
@@ -243,6 +264,7 @@ export class Show implements Commands, Hits {
     this.moveLamps(dt);
     this.moveStar(dt);
     this.moveCamera(dt);
+    d.studio = clamp(this.studioS.step(dt), 0, 1); d.shift.x = this.shiftX.step(dt); d.shift.y = this.shiftY.step(dt);
     this.moveHand(dt);
     this.moveSnow(dt);
     this.moveRibbon(dt);
@@ -301,7 +323,7 @@ export class Show implements Commands, Hits {
     // ไฟมือหลบให้ช่วงที่ไฟกำลังไล่ขึ้นยอด และให้ลำแสงดาว หัวใจ ริบบิ้น เป็นตัวเอก
     const L = this.drive.lamps, rising = this.lit && L.line < this.tree.star[1] + 0.1 ? 0.9 : 0;
     this.modest += (Math.max(rising, 0.8 * this.drive.star.beam, 0.62 * this.heartAmount(), 0.7 * this.ribbonGlow()) - this.modest) * (1 - Math.exp(-dt * (rising ? 9 : 2.6)));
-    const x = this.handX.step(dt), y = this.handY.step(dt), p = Math.max(0, this.handP.step(dt)) * (1 - this.modest);
+    const x = this.handX.step(dt) - this.ox, y = this.handY.step(dt) - this.oy, p = Math.max(0, this.handP.step(dt)) * (1 - this.modest);
     // มุมเต็ม: ไฟเดินบนโดมรอบต้น เลื่อนไปข้างจอแสงจึงมาจากข้างจริง  ซูมใกล้: ไฟลอยหน้ากิ่งใต้นิ้ว
     const D = TUNE.hand.dome, far = clamp(x * TAN * c.distance, -D * 0.985, D * 0.985);
     const z = lerp(Math.sqrt(D * D - far * far) * 0.95, treeRadius(c.y) + 0.42, near), reach = TAN * (c.distance - z);
@@ -315,6 +337,16 @@ export class Show implements Commands, Hits {
     const big = Math.max(this.drive.star.beam * 0.62, this.heartAmount() * 0.5, this.ribbonGlow() * 0.55);
     const want = 1 - Math.max(big, 0.68 * p * lerp(lerp(1, 0.6, near), 0.45, h));
     this.drive.room += (want - this.drive.room) * (1 - Math.exp(-dt * 5));
+    // แสงจากปุ่มและไฟมือเป็นไฟดวงเดียวกัน ยกมือเมื่อไร ไฟเลื่อนจากปุ่มไปอยู่ที่มือ
+    const lamp = Math.max(0, this.lampP.step(dt)), O = TUNE.open, A = this.lampAt;
+    this.lampS.to = lamp > 0.4 && !this.handOn ? 1 : 0;
+    const q = clamp(this.lampS.step(dt), 0, 1);
+    if (q > 0.001) {
+      const R = TAN * (c.distance - O.z), size = Math.max(0.2, A.h * R);
+      H.x = lerp(H.x, (A.x - this.ox) * R, q); H.y = lerp(H.y, Math.max(size / 2 + 0.05, c.y + (A.y - this.oy) * R) + O.lift, q); H.z = lerp(H.z, O.z, q);
+      H.w = lerp(H.w, Math.max(0.2, A.w * R), q); H.h = lerp(H.h, size, q); H.aimY = lerp(H.aimY, 0.75, q);
+      H.power = lerp(H.power, lamp, q);
+    }
   }
 
   private moveSnow(dt: number) {
@@ -424,6 +456,6 @@ export class Show implements Commands, Hits {
   /** มีเอฟเฟกต์ใหญ่กำลังเล่นอยู่ อย่าเพิ่งเปลี่ยนระดับคุณภาพ */
   get busy() {
     const L = this.drive.lamps;
-    return this.held || this.heartT >= 0 || this.ribbonT >= 0 || this.holdS.x > 0.01 || this.beamS.x > 0.01 || (L.line > TUNE.lamps.bottom && L.line < TUNE.lamps.top);
+    return this.held || Math.abs(this.shiftX.v) > 0.01 || this.heartT >= 0 || this.ribbonT >= 0 || this.holdS.x > 0.01 || this.beamS.x > 0.01 || (L.line > TUNE.lamps.bottom && L.line < TUNE.lamps.top);
   }
 }

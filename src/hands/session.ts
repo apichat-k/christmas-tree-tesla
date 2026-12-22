@@ -1,4 +1,4 @@
-import type { Show } from '../show/show';
+import type { Commands, Hits } from '../show/commands';
 import { HandControl } from './control';
 import { Tracker } from './tracker';
 import { HANDS } from './tuning';
@@ -24,13 +24,18 @@ export class HandSession {
   private run = 0;
   private fedAt = 0; private sawHand = 0;
 
-  constructor(private readonly show: Show, private readonly base: string) {
-    this.control = new HandControl(show);
+  constructor(private readonly cmd: Commands & Hits, private readonly base: string) {
+    this.control = new HandControl(cmd);
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.stop(); });
     addEventListener('pagehide', () => this.stop());
   }
 
   static get supported() { return !!navigator.mediaDevices?.getUserMedia; }
+  /** มีกล้องอยู่จริงไหม ถามได้โดยไม่ต้องขอสิทธิ์ ถ้าเบราว์เซอร์ไม่บอกให้ถือว่ามี */
+  static async camera(): Promise<boolean> {
+    if (!HandSession.supported) return false;
+    try { const all = await navigator.mediaDevices.enumerateDevices(); return !all.length || all.some((d) => d.kind === 'videoinput'); } catch { return true; }
+  }
   get active() { return this.state === 'asking' || this.state === 'loading' || this.state === 'on' || this.state === 'paused'; }
   get tracking() { return this.tracker ? `${this.tracker.label} ${this.tracker.ms.toFixed(0)} ms ${this.hz.toFixed(0)}/วิ` : ''; }
 
@@ -42,11 +47,16 @@ export class HandSession {
     if (!HandSession.supported) { this.set('none'); return; }
     const id = ++this.run, C = HANDS.camera;
     this.set('asking');
+    // โหลดตัวจับมือไปพร้อมกับที่รอผู้ใช้อนุญาต จะได้ไม่ต้องรอซ้ำอีกรอบ
+    const opening = this.tracker ? undefined : (this.opening ??= Tracker.open(this.base));
+    opening?.catch(() => { if (this.opening === opening) this.opening = undefined; });
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: C.width }, height: { ideal: C.height }, frameRate: { ideal: C.fps } } });
     } catch (e) {
       if (id === this.run) this.set((e as Error).name === 'NotAllowedError' || (e as Error).name === 'SecurityError' ? 'blocked' : 'none');
+      // ไม่ได้ใช้กล้องแล้ว ไม่ต้องถือตัวจับมือไว้
+      if (id === this.run) void opening?.then((t) => { if (this.opening === opening && !this.active && !this.tracker) { t.close(); this.opening = undefined; } }, () => {});
       return;
     }
     // ผู้ใช้เปลี่ยนใจหรือซ่อนแท็บระหว่างรอ
@@ -76,7 +86,7 @@ export class HandSession {
 
   /** กล้องถูกตัดจากภายนอก เช่น เข้าเกียร์: กลับไปเป็นภาพที่เคลื่อนช้า ๆ เงียบ ๆ */
   private lose() { this.close(); this.calm(); this.set('lost'); }
-  private calm() { this.control.rest(); this.show.home(); }
+  private calm() { this.control.rest(); this.cmd.home(); }
 
   private close() {
     this.run++;

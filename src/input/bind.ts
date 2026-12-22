@@ -2,7 +2,7 @@ import type { Commands, Hits } from '../show/commands';
 import { press } from './keys';
 import { Touch } from './touch';
 
-/** ต่อเหตุการณ์ของเบราว์เซอร์เข้ากับตัวตีความ คืนฟังก์ชันที่ต้องเรียกทุกเฟรม */
+/** ต่อเหตุการณ์ของเบราว์เซอร์เข้ากับตัวตีความ ต้องเรียก tick ทุกเฟรม */
 export function bindInput(el: HTMLElement, cmd: Commands & Hits) {
   const touch = new Touch(cmd);
   let hoverAt = 0;
@@ -48,8 +48,9 @@ export function bindInput(el: HTMLElement, cmd: Commands & Hits) {
     if (press(cmd, e.code, e.repeat)) e.preventDefault();
   });
 
-  return (now: number) => {
+  const tick = (now: number) => {
     touch.tick(now);
     if (hoverAt && now - hoverAt > 2600) { hoverAt = 0; cmd.lightOff(); }
   };
+  return { tick, touch };
 }

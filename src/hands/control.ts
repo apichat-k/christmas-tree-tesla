@@ -46,6 +46,9 @@ export class HandControl {
   resize(w: number, h: number) { this.aspect = w / h; }
   get engaged() { return this.on; }
   get pose(): Pose { return this.on ? this.state : 'none'; }
+  /** ความคืบหน้า 0–1 ของการแบมือเพื่อเริ่ม และของท่าที่ต้องค้าง ให้ภาพสอนสว่างตาม */
+  get starting() { return this.on ? 1 : clamp((this.cand?.held ?? 0) / T.start, 0, 1); }
+  get dwelling() { return this.state !== 'two' ? 0 : this.fired ? 1 : clamp(this.dwell / (T.dwell - T.two), 0, 1); }
   /** ฝ่ามือและความสูงของมือล่าสุด ใช้แสดงใน ?stats เท่านั้น */
   get latest(): Hand | undefined { return this.past.at(-1)?.hand ?? this.cand?.hand; }
 
