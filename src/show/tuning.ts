@@ -12,6 +12,8 @@ export const TUNE = {
   hand: { omega: 13, fadeIn: 9, fadeOut: 3.2, power: 165, size: 0.46,
     /** ไฟเดินบนโดมรอบต้น ห่างแกนเท่านี้ (เมตร) */
     dome: 1.3 },
+  /** ลูกแก้วที่มือหรือเมาส์ชี้อยู่ */
+  aim: { glow: 0.42, ease: 7 },
   hold: { omega: 4.6, screen: 0.17, zoom: 0.36 },
   heart: { hold: 4.2, stagger: 0.035, omega: 3.9, y: 1.14, z: 0.98, size: 0.52 },
   ribbon: { head: 2.7, tailAfter: 1.7, tail: 2.9 },

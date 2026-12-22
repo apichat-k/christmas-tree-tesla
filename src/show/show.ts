@@ -62,11 +62,12 @@ export class Show implements Commands, Hits {
   private zoomS = new Spring(0, TUNE.view.omega); private heightS = new Spring(1.0, TUNE.view.omega);
   private lit = true; private lineV = 0;
   private starS = new Spring(1, TUNE.star.omega, TUNE.star.zeta); private beamS = new Spring(0, TUNE.star.beamOmega); private beamLeft = 0;
-  private handX = new Spring(0, TUNE.hand.omega); private handY = new Spring(0, TUNE.hand.omega); private handP = new Spring(0, TUNE.hand.fadeIn); private handOn = false;
+  private handX = new Spring(0, TUNE.hand.omega); private handY = new Spring(0, TUNE.hand.omega); private handP = new Spring(0, TUNE.hand.fadeIn); private handOn = false; private modest = 0;
   private fallS = new Spring(0, 1.3); private fallLeft = 0; private restLeft = 0;
   private ribbonT = -1; private heartT = -1;
   /** ระยะจริงจากกล้องถึงลูกที่กำลังลอย โฟกัสตามลูกไปตลอดทาง */
   private heroDepth = 1;
+  private aimed = -1; private aimLeft = 0; private glow: Float32Array;
   private heroId = -1; private wanted = -1; private holdS = new Spring(0, TUNE.hold.omega);
   private out: Spring[]; private slot: Int32Array; private spots: [number, number][]; private role: Uint8Array; private was: Uint8Array; private last: Float32Array; private slip: Float32Array; private slipT: Float32Array; private center = { x: 0, y: 0, z: 0 };
 
@@ -76,6 +77,7 @@ export class Show implements Commands, Hits {
     this.out = Array.from({ length: n }, () => new Spring(0, TUNE.hold.omega));
     this.slot = new Int32Array(n);
     this.spots = heartPoints(n);
+    this.glow = new Float32Array(n);
     this.role = new Uint8Array(n);
     this.was = new Uint8Array(n);
     this.last = new Float32Array(n * 3); this.slip = new Float32Array(n * 3); this.slipT = new Float32Array(n);
@@ -166,8 +168,9 @@ export class Show implements Commands, Hits {
 
   get holding() { return this.wanted >= 0; }
   drop() { this.wanted = -1; }
-  pick(x: number, y: number): boolean {
-    const id = this.ballAt(x, y);
+  aim(x: number, y: number, reach?: number) { this.aimed = this.holding || this.heartT >= 0 ? -1 : this.ballAt(x, y, reach); this.aimLeft = 0.25; }
+  pick(x: number, y: number, reach?: number): boolean {
+    const id = this.ballAt(x, y, reach);
     if (id < 0 || id === this.wanted) return false;
     this.take(id);
     return true;
@@ -211,12 +214,12 @@ export class Show implements Commands, Hits {
     }
     return list;
   }
-  private ballAt(x: number, y: number) {
+  private ballAt(x: number, y: number, reach = 32 / this.half) {
     let best = -1, score = Infinity;
     // จุดแตะอย่างน้อย 64 px แม้ลูกแก้วบนจอจะเล็กกว่านั้น
     for (const b of this.frontBalls()) {
       const d = Math.hypot(b.x - x, b.y - y);
-      if (d > Math.max(b.r * 1.15, 32 / this.half)) continue;
+      if (d > Math.max(b.r * 1.15, reach)) continue;
       if (d - b.r < score) { score = d - b.r; best = b.id; }
     }
     return best;
@@ -295,7 +298,10 @@ export class Show implements Commands, Hits {
     const H = this.drive.hand, c = this.drive.cam, near = smooth(0, 1, this.zoomS.x);
     this.handP.to = this.handOn ? 1 : 0;
     this.handP.omega = this.handOn ? TUNE.hand.fadeIn : TUNE.hand.fadeOut;
-    const x = this.handX.step(dt), y = this.handY.step(dt), p = Math.max(0, this.handP.step(dt));
+    // ไฟมือหลบให้ช่วงที่ไฟกำลังไล่ขึ้นยอด และให้ลำแสงดาว หัวใจ ริบบิ้น เป็นตัวเอก
+    const L = this.drive.lamps, rising = this.lit && L.line < this.tree.star[1] + 0.1 ? 0.9 : 0;
+    this.modest += (Math.max(rising, 0.8 * this.drive.star.beam, 0.62 * this.heartAmount(), 0.7 * this.ribbonGlow()) - this.modest) * (1 - Math.exp(-dt * (rising ? 9 : 2.6)));
+    const x = this.handX.step(dt), y = this.handY.step(dt), p = Math.max(0, this.handP.step(dt)) * (1 - this.modest);
     // มุมเต็ม: ไฟเดินบนโดมรอบต้น เลื่อนไปข้างจอแสงจึงมาจากข้างจริง  ซูมใกล้: ไฟลอยหน้ากิ่งใต้นิ้ว
     const D = TUNE.hand.dome, far = clamp(x * TAN * c.distance, -D * 0.985, D * 0.985);
     const z = lerp(Math.sqrt(D * D - far * far) * 0.95, treeRadius(c.y) + 0.42, near), reach = TAN * (c.distance - z);
@@ -348,6 +354,7 @@ export class Show implements Commands, Hits {
     const inHeart = (i: number) => this.heartT >= 0 && this.heartT > this.slot[i]! * TUNE.heart.stagger && this.heartT < TUNE.heart.hold + (n - 1 - this.slot[i]!) * TUNE.heart.stagger;
     const k = this.camera(), beat = this.heartT < 0 ? 0 : Math.max(0, Math.sin((this.heartT - 2.2) * 6.2)) ** 6 * smooth(2.1, 2.3, this.heartT) * (1 - smooth(4.0, 4.2, this.heartT));
 
+    if ((this.aimLeft -= dt) < 0) this.aimed = -1;
     const free: ({ x: number; y: number; z: number } | null)[] = [];
     let any = false;
     for (let i = 0; i < n; i++) {
@@ -405,7 +412,8 @@ export class Show implements Commands, Hits {
       B[q + 3] = this.sway.swing[i * 2]!; B[q + 4] = this.sway.swing[i * 2 + 1]!;
       B[q + 5] = i === this.heroId ? smooth(0, 1, e) * (0.5 + this.handX.x * 0.5) : 0;
       B[q + 6] = smooth(0.15, 0.75, e);
-      B[q + 7] = i === this.heroId ? 0 : e * this.heartAmount() * (0.85 + 0.5 * beat);
+      this.glow[i]! += ((i === this.aimed ? TUNE.aim.glow : 0) - this.glow[i]!) * (1 - Math.exp(-dt * TUNE.aim.ease));
+      B[q + 7] = Math.max(this.glow[i]! * (1 - e), i === this.heroId ? 0 : e * this.heartAmount() * (0.85 + 0.5 * beat));
     }
     d.hero = this.heroId >= 0 && this.out[this.heroId]!.x > 0.22 ? this.heroId : -1;
     d.mirrorAt = null;

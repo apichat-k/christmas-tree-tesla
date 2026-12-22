@@ -5,11 +5,11 @@ import type { Commands, Hits } from '../src/show/commands';
 
 function rig(opt: { ball?: boolean; star?: boolean; holding?: boolean } = {}) {
   const log: string[] = [], state = { holding: !!opt.holding };
-  const say = (n: string) => (...a: unknown[]) => { if (n !== 'light' && n !== 'turn' && n !== 'lift') log.push(n + (n === 'lamps' || !a.length ? '' : `:${a.map((x) => (typeof x === 'number' ? Math.sign(x) : x)).join()}`)); };
+  const say = (n: string) => (...a: unknown[]) => { if (n !== 'light' && n !== 'aim' && n !== 'turn' && n !== 'lift') log.push(n + (n === 'lamps' || !a.length ? '' : `:${a.map((x) => (typeof x === 'number' ? Math.sign(x) : x)).join()}`)); };
   const cmd = {
     get holding() { return state.holding; }, onTree: (x: number) => Math.abs(x) < 0.5, onStar: () => !!opt.star,
     pick: () => { if (opt.ball) { log.push('pick'); state.holding = true; return true; } return false; }, drop: () => { log.push('drop'); state.holding = false; },
-    ...Object.fromEntries(['light', 'lightOff', 'grab', 'turn', 'release', 'push', 'lift', 'zoom', 'home', 'wind', 'lamps', 'pickNext', 'snow', 'star', 'ribbon', 'heart'].map((n) => [n, say(n)])),
+    ...Object.fromEntries(['light', 'aim', 'lightOff', 'grab', 'turn', 'release', 'push', 'lift', 'zoom', 'home', 'wind', 'lamps', 'pickNext', 'snow', 'star', 'ribbon', 'heart'].map((n) => [n, say(n)])),
   };
   Object.defineProperty(cmd, 'holding', { get: () => state.holding });
   const t = new Touch(cmd as unknown as Commands & Hits);

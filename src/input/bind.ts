@@ -22,6 +22,7 @@ export function bindInput(el: HTMLElement, cmd: Commands & Hits) {
       // เมาส์ลอยผ่าน = ถือไฟดวงหนึ่งไว้ วางนิ่งแล้วไฟค่อย ๆ หรี่
       const h = (el.clientHeight || innerHeight) / 2, w = (el.clientWidth || innerWidth) / 2;
       cmd.light((x - w) / h, (h - y) / h);
+      cmd.aim((x - w) / h, (h - y) / h);
       hoverAt = e.timeStamp;
       return;
     }
@@ -42,6 +43,8 @@ export function bindInput(el: HTMLElement, cmd: Commands & Hits) {
   addEventListener('blur', () => touch.cancel());
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // ปุ่มบนจอที่โฟกัสอยู่ใช้ Space เอง
+    if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return;
     if (press(cmd, e.code, e.repeat)) e.preventDefault();
   });
 

@@ -8,6 +8,8 @@
 | [Anuphan](https://github.com/cadsondemak/Anuphan) โดย Cadson Demak | Fontsource 5.3.1 | SIL OFL 1.1 (`src/fonts/OFL.txt`) | `src/fonts/` |
 | สูตร tone mapping AgX ของ Troy Sobotka แบบประมาณค่าโดย [Benjamin Wrensch](https://iolite-engine.com/blog_posts/minimal_agx_implementation) | – | MIT | `src/shaders/stage.ts` |
 
+พิกัดมือใน `tests/fixtures/hands.json.gz` ได้จากการให้ MediaPipe อ่านวิดีโอมือสามมิติที่เรนเดอร์เอง ใช้โมเดลมือจาก [@webxr-input-profiles/assets](https://www.npmjs.com/package/@webxr-input-profiles/assets) 1.0.20 (MIT) ใน repo มีแต่ตัวเลขพิกัด ไม่มีตัวโมเดลและไม่มีภาพคน
+
 ต้นไม้ ของตกแต่ง พื้นผิว และแสงทั้งหมดสร้างด้วยโค้ดใน repo นี้ ไม่ได้ใช้โมเดล 3D, texture หรือ HDRI จากภายนอก
 
 ## ห้ามอัปเดต MediaPipe เป็น 1.0.0 ขึ้นไป

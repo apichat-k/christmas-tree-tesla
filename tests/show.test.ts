@@ -23,6 +23,17 @@ describe('สปริง', () => {
   });
 });
 
+describe('ไฟมือ', () => {
+  it('หลบให้ช่วงไฟไล่ขึ้นยอด แล้วค่อยกลับมา', () => {
+    const s = make(); s.setLamps(false); run(s, 0.5); s.light(0.3, 0.2); run(s, 1);
+    const full = s.drive.hand.power; let least = Infinity, jump = 0, was = full;
+    s.lamps(true);
+    run(s, 1.6, () => { const p = s.drive.hand.power; if (s.drive.lamps.line > 0.8 && s.drive.lamps.line < 1.8) least = Math.min(least, p); jump = Math.max(jump, Math.abs(p - was)); was = p; });
+    expect(least).toBeLessThan(full * 0.2); expect(jump).toBeLessThan(full * 0.16);
+    run(s, 4); expect(s.drive.hand.power).toBeGreaterThan(full * 0.95);
+  });
+});
+
 describe('หมุน', () => {
   it('หมุนเองช้า ๆ และหยุดเมื่อขอลดการเคลื่อนไหว', () => {
     const s = make(), a = s.drive.spin;

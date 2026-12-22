@@ -2,8 +2,9 @@ import type { GestureRecognizer } from '@mediapipe/tasks-vision';
 import { cameraPermission, luma, measureFps, openCamera, type CameraFacts } from './camera';
 import { readDevice, readViewport, type DeviceFacts } from './device';
 import { gpuBench, type BenchRow } from './gpuBench';
-import { createRecognizer, isHeart, measure, toSamples, type Delegate, type HandSample } from './hands';
-import type { FromWorker, ToWorker } from './handWorker';
+import { createRecognizer, toSamples, type Delegate, type HandSample } from '../hands/recognizer';
+import type { FromWorker, ToWorker } from '../hands/worker';
+import { isHeart, measure } from './hands';
 
 const BASE = new URL(import.meta.env.BASE_URL, location.href).href;
 /** ?quick ย่อเวลาทุกขั้น ใช้กับการทดสอบอัตโนมัติเท่านั้น */
@@ -180,7 +181,7 @@ async function benchWorker(delegate: Delegate, alive: () => boolean) {
   state.track.push(row);
   let w: Worker | undefined;
   try {
-    w = new Worker(new URL('./handWorker.ts', import.meta.url), { type: 'module' });
+    w = new Worker(new URL('../hands/worker.ts', import.meta.url), { type: 'module' });
     const ask = (m: ToWorker, transfer: Transferable[] = [], limit = 20000) => new Promise<FromWorker>((res, rej) => {
       const timer = setTimeout(() => rej(new Error('หมดเวลา')), limit);
       w!.onmessage = (e: MessageEvent<FromWorker>) => { clearTimeout(timer); e.data.type === 'error' ? rej(new Error(e.data.message)) : res(e.data); };

@@ -21,7 +21,10 @@ export interface Commands {
   wind(x: number, y: number, strength: number): void;
   /** ไม่ระบุ = สลับ */
   lamps(on?: boolean): void;
-  pick(x: number, y: number): boolean;
+  /** ชี้ไปแถวลูกแก้ว: ลูกที่จะหยิบได้สว่างขึ้นเล็กน้อย */
+  aim(x: number, y: number, reach?: number): void;
+  /** reach คือรัศมีรอบจุดที่ยอมให้หยิบ ไม่ระบุ = ขนาดปลายนิ้ว */
+  pick(x: number, y: number, reach?: number): boolean;
   pickNext(): void;
   drop(): void;
   snow(): void;

@@ -1,5 +1,5 @@
 import type { GestureRecognizer } from '@mediapipe/tasks-vision';
-import { createRecognizer, toSamples, type Delegate, type HandSample } from './hands';
+import { createRecognizer, toSamples, type Delegate, type HandSample } from './recognizer';
 
 export type ToWorker =
   | { type: 'init'; base: string; delegate: Delegate }
