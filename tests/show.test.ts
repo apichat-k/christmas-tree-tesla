@@ -103,6 +103,20 @@ describe('ลูกแก้ว', () => {
     expect(s.drive.hero).toBe(-1);
     expect(far(pos(s, id), home(s, id))).toBeLessThan(0.002);
   });
+  it('ลูกที่หยิบอยู่ในจอตลอดทางทั้งไปและกลับ', () => {
+    for (let skip = 1; skip < 9; skip++) {
+      const s = make();
+      for (let k = 0; k < skip; k++) s.pickNext();
+      const id = s['heroId'] as number, o = tree.ornament;
+      let out = 0;
+      const watch = () => {
+        const [x, y, z] = pos(s, id) as [number, number, number], w = s['toWorld'](x, y - o[id * 12 + 5]! - o[id * 12 + 3]! * 1.225, z), p = s['project'](...w);
+        out = Math.max(out, Math.abs(p.x), Math.abs(p.y));
+      };
+      run(s, 3, watch); s.drop(); run(s, 4, watch);
+      expect(out).toBeLessThan(0.95);
+    }
+  });
   it('แตะตรงลูกแก้วได้ลูกนั้น แตะที่ว่างไม่ได้อะไร', () => {
     const s = make();
     expect(s.pick(1.4, 0.8)).toBe(false);

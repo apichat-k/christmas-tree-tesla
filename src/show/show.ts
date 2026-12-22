@@ -65,6 +65,8 @@ export class Show implements Commands, Hits {
   private handX = new Spring(0, TUNE.hand.omega); private handY = new Spring(0, TUNE.hand.omega); private handP = new Spring(0, TUNE.hand.fadeIn); private handOn = false;
   private fallS = new Spring(0, 1.3); private fallLeft = 0; private restLeft = 0;
   private ribbonT = -1; private heartT = -1;
+  /** ระยะจริงจากกล้องถึงลูกที่กำลังลอย โฟกัสตามลูกไปตลอดทาง */
+  private heroDepth = 1;
   private heroId = -1; private wanted = -1; private holdS = new Spring(0, TUNE.hold.omega);
   private out: Spring[]; private slot: Int32Array; private spots: [number, number][]; private role: Uint8Array; private was: Uint8Array; private last: Float32Array; private slip: Float32Array; private slipT: Float32Array; private center = { x: 0, y: 0, z: 0 };
 
@@ -286,7 +288,7 @@ export class Show implements Commands, Hits {
     c.pitch = lerp(V.pitch, V.nearPitch, s);
     c.distance = this.distanceAt(z, c.y);
     const surface = lerp(c.distance, c.distance - treeRadius(c.y) * 0.72, s);
-    c.focus = this.heroId >= 0 ? Math.exp(lerp(Math.log(surface), Math.log(this.heroDistance(this.heroId)), smooth(0.15, 1, h))) : surface;
+    c.focus = this.heroId >= 0 ? Math.exp(lerp(Math.log(surface), Math.log(this.heroDepth), smooth(0, 0.3, h))) : surface;
   }
 
   private moveHand(dt: number) {
@@ -365,25 +367,32 @@ export class Show implements Commands, Hits {
         const [hx, hy] = this.spots[this.slot[i]!]!, g = TUNE.heart.size * (1 + 0.05 * beat);
         [tx, ty, tz] = [hx * g, TUNE.heart.y + hy * g + drop, TUNE.heart.z];
       }
-      // เปลี่ยนจุดหมายกลางทาง (จากหัวใจมาอยู่ในมือ): เก็บส่วนต่างไว้แล้วค่อย ๆ คลาย ไม่กระโดด และไม่ช้ากว่ากล้อง
-      const Q = this.last, W = this.slip, q = i * 3, to = [tx, ty, tz];
-      const jump = e > 0.01 && this.role[i] !== this.was[i];
+      const [ax, ay, az] = this.toWorld(...this.sway.hang(i)), u = clamp(e, 0, 1.05);
+      let P: [number, number, number];
+      if (inHand) {
+        // ลูกที่หยิบได้คือลูกที่มองเห็นอยู่แล้ว ทางตรงเข้าหาตาจึงไม่มีกิ่งขวาง และลูกไม่หลุดจอ
+        const p = this.project(ax, ay, az), t = this.project(tx, ty, tz), D = Math.exp(lerp(Math.log(Math.max(0.05, p.depth)), Math.log(t.depth), u));
+        const X = lerp(p.x, t.x, u) * D * TAN, Y = (lerp(p.y, t.y, u) + 0.07 * Math.sin(Math.PI * Math.min(1, u))) * D * TAN;
+        P = [X, k.y - k.sp * D + k.cp * Y, k.z - k.cp * D - k.sp * Y];
+      } else {
+        // เดินทางในพิกัดทรงกระบอก อ้อมรอบต้น ไม่ทะลุกิ่ง
+        const ra = Math.hypot(ax, az), rb = Math.hypot(tx, tz), ta = Math.atan2(ax, az);
+        let td = Math.atan2(tx, tz) - ta; td -= Math.round(td / TAU) * TAU;
+        const y = lerp(ay, ty, u) + 0.05 * Math.sin(Math.PI * Math.min(1, u)), clear = treeRadius(y) + 0.13;
+        const rad = Math.max(lerp(ra, rb, u), Math.min(clear, ra + (clear - ra) * smooth(0, 0.2, u))), a = ta + td * smooth(0.12, 1, u);
+        P = [Math.sin(a) * rad, y, Math.cos(a) * rad];
+      }
+      // เปลี่ยนทางกลางคัน (จากหัวใจมาอยู่ในมือ): เก็บส่วนต่างไว้แล้วค่อย ๆ คลาย ไม่กระโดด
+      const Q = this.last, W = this.slip, q = i * 3, jump = e > 0.01 && this.role[i] !== this.was[i];
       this.was[i] = this.role[i]!;
       const a0 = jump ? 0 : this.slipT[i]!, wt = 6 * (a0 + dt), fall = (1 + wt) * Math.exp(-wt) / ((1 + 6 * a0) * Math.exp(-6 * a0));
       this.slipT[i] = Math.min(4, a0 + dt);
       for (let c = 0; c < 3; c++) {
-        W[q + c] = e <= 0.01 ? 0 : jump ? Q[q + c]! - to[c]! : W[q + c]! * fall;
-        Q[q + c] = to[c]! + W[q + c]!;
+        W[q + c] = e <= 0.01 ? 0 : jump ? Q[q + c]! - P[c]! : W[q + c]! * fall;
+        Q[q + c] = P[c]! + W[q + c]!;
       }
-      [tx, ty, tz] = [Q[q]!, Q[q + 1]!, Q[q + 2]!];
-      // เดินทางในพิกัดทรงกระบอก อ้อมรอบต้น ไม่ทะลุกิ่ง
-      const [ax, ay, az] = this.toWorld(...this.sway.hang(i));
-      const ra = Math.hypot(ax, az), rb = Math.hypot(tx, tz), ta = Math.atan2(ax, az);
-      let td = Math.atan2(tx, tz) - ta; td -= Math.round(td / TAU) * TAU;
-      const u = clamp(e, 0, 1.05), turn = smooth(0.12, 1, u);
-      const y = lerp(ay, ty, u) + 0.05 * Math.sin(Math.PI * Math.min(1, u)), clear = treeRadius(y) + 0.13;
-      const rad = Math.max(lerp(ra, rb, u), Math.min(clear, ra + (clear - ra) * smooth(0, 0.2, u))), a = ta + td * turn;
-      const [x, yy, z] = this.toTree(Math.sin(a) * rad, y, Math.cos(a) * rad);
+      const [x, yy, z] = this.toTree(Q[q]!, Q[q + 1]!, Q[q + 2]!);
+      if (inHand && i === this.heroId) this.heroDepth = Math.max(0.2, this.project(Q[q]!, Q[q + 1]! - drop, Q[q + 2]!).depth);
       free.push({ x, y: yy, z });
       any = true;
     }
