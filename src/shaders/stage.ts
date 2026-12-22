@@ -11,7 +11,10 @@ precision highp int;
 ${studioGlsl}
 uniform sampler2D uReflect; uniform sampler2D uFloorMap;
 uniform float uFloorHalf, uLampFloor; uniform mat4 uShadowMatV; uniform vec2 uReflectTexel;
-uniform float uSpin, uReflectLod;
+uniform float uSpin, uReflectLod, uCover; uniform vec4 uStarLight;
+#ifdef HAND_SHADOW
+uniform highp sampler2DShadow uShadow2; uniform mat4 uShadowMat2;
+#endif
 in vec3 vT; in vec4 vClip;
 layout(location = 0) out vec4 outColor;
 void main(){
@@ -36,6 +39,23 @@ void main(){
   vec3 alb = vec3(0.0270, 0.0258, 0.0244) * mix(0.8, 1.15, wear);
   vec3 lk = uLC[0] - p; float d2 = dot(lk, lk);
   vec3 c = alb * uLI[0] * (dot(uLC[0], uLC[0]) / d2) * (lk.y / sqrt(d2)) * sh * 0.3183 * ss(3.8, 0.4, r);
+  // หิมะบาง ๆ บนพื้น เว้นใต้พุ่ม
+  float dust = uCover > 0.0 ? ss(0.35, 0.95, uCover * mix(0.72, 1.12, wear)) * ss(0.35, 0.9, sky) * 0.55 : 0.0;
+  alb = mix(alb, vec3(0.15, 0.155, 0.16), dust);
+  c = mix(c, c * 5.0, dust);
+  if (uLI[3].x > 0.0){
+    vec3 h = uLC[3] - p; float h2 = dot(h, h), s2 = 1.0;
+#ifdef HAND_SHADOW
+    vec4 q = uShadowMat2 * vec4(p, 1.0); vec3 t = q.xyz / q.w;
+    if (q.w > 0.0 && all(greaterThan(t.xy, vec2(0.0))) && all(lessThan(t.xy, vec2(1.0)))){
+      float a2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853; s2 = 0.0;
+      for (int i = 0; i < 6; i++){ float f = (float(i) + 0.5) / 6.0, b = a2 + float(i) * 2.39996; s2 += texture(uShadow2, vec3(t.xy + vec2(cos(b), sin(b)) * sqrt(f) * 0.013, t.z - 0.0006)); }
+      s2 /= 6.0;
+    }
+#endif
+    c += alb * uLI[3] * dot(uLC[3], uLC[3]) / h2 * max(h.y, 0.0) / sqrt(h2) * s2 * 0.3183 * ss(3.4, 0.4, r);
+  }
+  if (uStarLight.w > 0.001) c += alb * vec3(0.80, 0.50, 0.255) * uStarLight.w * 0.9 / (r * r + 4.4) * mix(0.25, 1.0, sky * sky) * ss(1.35, 0.5, r);
   c += alb * uAmbTop * sky * 0.8;
   c += alb * LAMP * lamp * uLampPower * uLampFloor * 0.3183 * lampLevel(0.55) * mix(0.2, 1.0, contact);
 
@@ -52,7 +72,7 @@ void main(){
   refl /= float(REFLECT_TAPS);
   float F = fres(0.035, V.y);
   float polish = mix(1.7, 1.0, wear);
-  c += refl * F * polish;
+  c += refl * F * polish * (1.0 - dust);
   c += backdrop(reflect(-V, vec3(0, 1, 0))) * F * 0.8 * sky;
 
   // พื้นกลืนเข้ากับฉากหลังโดยไม่มีเส้นขอบฟ้า
@@ -122,8 +142,12 @@ void main(){
   vec4 sum = vec4(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
     vec2 uv = vUv + vec2(x, y) * 1.8 * uTexel;
-    float w = smoothstep(0.6, 3.0, cocOf(viewDepth(uv))) * float((2 - abs(x)) * (2 - abs(y))) / 16.0;
-    sum += vec4(min(texture(uSrc, uv).rgb, vec3(40.0)), 1.0) * w;
+    float q = cocOf(viewDepth(uv)), w = smoothstep(0.8, 4.0, q) * float((2 - abs(x)) * (2 - abs(y))) / 16.0;
+    // ขอบแก้วที่เกือบอยู่ในโฟกัสสว่างจัด ถ้าไม่จำกัดจะฟุ้งเป็นวงรอบลูก
+    vec3 s = texture(uSrc, uv).rgb; s *= min(1.0, mix(2.0, 40.0, smoothstep(5.0, 16.0, q)) / max(max(s.r, s.g), max(s.b, 1e-4)));
+    // ดวงไฟนอกโฟกัสคงสีอุ่นไว้ ไม่ซีดเป็นขาว
+    float l = dot(s, vec3(0.2126, 0.7152, 0.0722)); s = max(mix(vec3(l), s, 1.0 + 0.45 * smoothstep(0.6, 3.0, l)), 0.0);
+    sum += vec4(s, 1.0) * w;
   }
   outColor = sum;
 }`;
@@ -135,20 +159,43 @@ in vec2 vUv; layout(location = 0) out vec4 outColor;
 void main(){
   float d0 = viewDepth(vUv), c0 = cocOf(d0);
   vec4 own = texture(uSoft, vUv);
-  vec3 col = own.a > 0.05 ? own.rgb / own.a : min(texture(uSrc, vUv).rgb, vec3(40.0));
-  float tot = 1.0, spread = c0;
+  vec3 col = own.a > 0.05 ? own.rgb / own.a : min(texture(uSrc, vUv).rgb, vec3(4.0));
+  float tot = 1.0, spread = c0, R = max(c0, 1.5);
+  // หารัศมีที่ต้องใช้จริงตรงนี้ก่อน (ของตัวเอง หรือของข้างหน้าที่ฟุ้งมาทับ) จุดสุ่มจึงถี่พอ ไม่เห็นเป็นวงซ้อน
+  for (int j = 0; j < 14; j++){
+    float r = maxCoc() * sqrt((float(j) + 0.5) / 14.0), a = float(j) * 2.39996323 + 1.0;
+    float d = viewDepth(vUv + vec2(cos(a), sin(a)) * r * uTexel), c = cocOf(d);
+    if (d < d0) R = max(R, min(c, c * smoothstep(0.7, 1.0, c / r) + 1.5));
+  }
+  float lod = clamp(log2(R * 1.77 / sqrt(float(DOF_TAPS))) + 0.2, 0.0, 2.6);
   for (int i = 1; i <= DOF_TAPS; i++){
-    float r = maxCoc() * sqrt(float(i) / float(DOF_TAPS)), a = float(i) * 2.39996323;
+    float r = R * sqrt(float(i) / float(DOF_TAPS)), a = float(i) * 2.39996323;
     vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uTexel;
     float d = viewDepth(uv), c = cocOf(d);
     if (d > d0) c = min(c, c0 * 2.0);
     // เบลอกว้าง จุดสุ่มจะห่างกัน จึงอ่านจาก mip ที่หยาบกว่า ดวงไฟนอกโฟกัสเป็นวงเรียบ
-    vec4 s = textureLod(uSoft, uv, clamp(log2(max(min(c, c0), 1.0) / 6.0), 0.0, 1.4));
+    vec4 s = textureLod(uSoft, uv, lod);
     float m = clamp(c - r + 1.5, 0.0, 1.0) * step(0.05, s.a);
     col += mix(col / tot, s.rgb / max(s.a, 0.05), m); tot += 1.0;
     if (d < d0) spread = max(spread, c * m);
   }
   outColor = vec4(col / tot, spread);
+}`;
+
+/** วางภาพลงอีกผืน พร้อมผสมระยะชัดตื้น ใช้ก่อนวาดลูกแก้วในมือทับ */
+export const composeFrag = /* glsl */ `
+precision highp float;
+uniform sampler2D uScene, uDof; uniform float uDofOn;
+in vec2 vUv; layout(location = 0) out vec4 outColor;
+void main(){
+  vec3 c = texture(uScene, vUv).rgb;
+  if (uDofOn > 0.0){
+    vec4 d = vec4(0.0); vec2 tx = 1.0 / vec2(textureSize(uDof, 0));
+    tx *= clamp(texture(uDof, vUv).a * 0.17, 1.0, 5.0); // วงเบลอกว้าง กรองซ้ำให้ช่องว่างระหว่างจุดสุ่มเรียบ
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) d += texture(uDof, vUv + vec2(x, y) * tx) * float((2 - abs(x)) * (2 - abs(y))) / 16.0;
+    c = mix(c, d.rgb, smoothstep(1.4, 4.0, d.a) * uDofOn);
+  }
+  outColor = vec4(c, 1.0);
 }`;
 
 export const finalFrag = /* glsl */ `
@@ -181,6 +228,7 @@ vec3 agxOut(vec3 v){
 void main(){
   vec3 c = texture(uScene, vUv).rgb;
   if (uDofOn > 0.0){ vec4 d = vec4(0.0); vec2 tx = 1.0 / vec2(textureSize(uDof, 0));
+    tx *= clamp(texture(uDof, vUv).a * 0.17, 1.0, 5.0); // วงเบลอกว้าง กรองซ้ำให้ช่องว่างระหว่างจุดสุ่มเรียบ
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) d += texture(uDof, vUv + vec2(x, y) * tx) * float((2 - abs(x)) * (2 - abs(y))) / 16.0;
     c = mix(c, d.rgb, smoothstep(1.4, 4.0, d.a) * uDofOn); }
   vec3 b = texture(uBloom, vUv).rgb;

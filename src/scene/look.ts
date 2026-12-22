@@ -20,6 +20,8 @@ export const LOOK = {
   lampFloor: 0.55,
   bead: 5.5,
   starGlow: 0.9,
+  /** แสงที่ดาวทอดลงบนกิ่งเมื่อลำแสงเต็มที่ */
+  starLight: 8,
 } as const;
 
 export interface Shot {

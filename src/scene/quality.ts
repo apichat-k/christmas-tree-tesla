@@ -17,12 +17,19 @@ export interface Quality {
   bloomLevels: number;
   tile: number;
   lamps3: boolean;
+  /** เงาของไฟมือบนพื้น */
+  handShadow: boolean;
+  flakes: number;
+  /** ความละเอียดของหิมะบนกิ่ง: ตามยาว, ตามขวาง */
+  pillow: [number, number];
+  /** ภาพสะท้อนของลูกแก้วในมือ ต่อหนึ่งด้านของ cube */
+  hero: number;
 }
 
 export const QUALITY: Record<Tier, Quality> = {
-  high: { needles: 1080, width: 1, tris: 5, maxPixels: 2.6e6, samples: 4, shadow: 2048, shadowTaps: 10, reflect: 0.5, reflectTaps: 10, bloomLevels: 6, tile: 128, lamps3: true },
-  mid: { needles: 720, width: 1.2, tris: 3, maxPixels: 1.7e6, samples: 4, shadow: 1536, shadowTaps: 6, reflect: 0.4, reflectTaps: 7, bloomLevels: 5, tile: 96, lamps3: true },
-  low: { needles: 400, width: 1.6, tris: 2, maxPixels: 0.85e6, samples: 2, shadow: 1024, shadowTaps: 3, reflect: 0.3, reflectTaps: 4, bloomLevels: 4, tile: 64, lamps3: false },
+  high: { needles: 1080, width: 1, tris: 5, maxPixels: 2.6e6, samples: 4, shadow: 2048, shadowTaps: 10, reflect: 0.5, reflectTaps: 10, bloomLevels: 6, tile: 128, lamps3: true, handShadow: true, flakes: 2600, pillow: [13, 6], hero: 320 },
+  mid: { needles: 720, width: 1.2, tris: 3, maxPixels: 1.7e6, samples: 4, shadow: 1536, shadowTaps: 6, reflect: 0.4, reflectTaps: 7, bloomLevels: 5, tile: 96, lamps3: true, handShadow: true, flakes: 1700, pillow: [10, 5], hero: 224 },
+  low: { needles: 400, width: 1.6, tris: 2, maxPixels: 0.85e6, samples: 2, shadow: 1024, shadowTaps: 3, reflect: 0.3, reflectTaps: 4, bloomLevels: 4, tile: 64, lamps3: false, handShadow: false, flakes: 800, pillow: [6, 4], hero: 128 },
 };
 
 export const TIERS: Tier[] = ['low', 'mid', 'high'];

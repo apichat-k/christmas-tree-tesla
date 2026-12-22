@@ -18,14 +18,20 @@ const finish = /* glsl */ `
 
 /** โลหะทองเหลืองปัดลาย: ไฮไลต์ยืดตั้งฉากกับรอยปัด */
 const brassGlsl = /* glsl */ `
+#ifndef BRUSH
+#define BRUSH 3
+#endif
 const vec3 BRASS = vec3(0.80, 0.565, 0.275);
 /** m = ทิศตั้งฉากรอยปัด, line = พิกัดข้ามรอยปัด (เมตร) */
 vec3 brushed(vec3 p, vec3 N, vec3 V, vec3 m, float line, float spread, float rough){
   float px = fwidth(line);
   float fine = (noise1(line * 5200.0) - 0.5) * ss(0.00022, 0.00005, px) + (noise1(line * 1300.0) - 0.5) * 0.8 * ss(0.0009, 0.0002, px);
+#if BRUSH > 3
+  fine *= 0.35; // ดูใกล้ รอยปัดละเอียดลง ขอบแสงสะท้อนจึงไม่เป็นขั้น
+#endif
   vec3 c = vec3(0.0); float W = 0.0;
-  for (int i = -3; i <= 3; i++){
-    float x = float(i) / 3.0, w = exp(-x * x * 1.6);
+  for (int i = -BRUSH; i <= BRUSH; i++){
+    float x = float(i) / float(BRUSH), w = exp(-x * x * 1.6);
     vec3 n = normalize(N + m * (x * spread + fine * spread * 0.55));
     c += w * ENV(p, reflect(-V, n), rough); W += w;
   }
@@ -67,15 +73,19 @@ vec4 tile(vec3 d, float rough){
   return textureLod(uTiles, (cell + clamp(octEnc(d), edge, 1.0 - edge)) / uTileGrid, lod);
 }
 float gCard = 0.0; // แผ่นสะท้อนแสงหน้ากล้อง ใช้กับโลหะเท่านั้น
+uniform samplerCube uHero;          // ภาพต้นไม้รอบลูกแก้วที่ลอยออกมา (b = ตัวหลอดไฟ)
 vec3 ornEnv(vec3 p, vec3 d, float rough){
-  vec4 t = tile(d, rough);
-  vec3 near = t.r * vec3(1.02, 1.0, 0.22) + t.g * vec3(0.62, 1.12, 0.52);
+  vec4 t = vInfo.w < 0.999 ? tile(d, rough) : vec4(0.0);
+  if (vInfo.w > 0.0) t = mix(t, textureLod(uHero, d, 0.0), vInfo.w);
+  float lit = lampLevel(p.y + d.y * mix(0.2, 0.9, vInfo.w));
+  vec3 near = t.r * lit * vec3(1.02, 1.0, 0.22) + t.g * uRoom * vec3(0.62, 1.12, 0.52) + t.b * lit * vec3(1.0, 0.60, 0.27);
   vec3 card = vec3(0.50, 0.49, 0.47) * gCard * ss(-0.35, 1.0, dot(d, normalize(vec3(-uBackDir.x, 0.30, -uBackDir.z))));
   return mix(studioEnv(p, d, rough) + card, near, t.a);
 }
 /** ภาพดวงไฟใกล้เคียงบนผิวแก้ว เป็นจุดคมมีขนาดจริง */
 vec3 lampDots(vec3 p, vec3 d, float px){
   float s = 0.0;
+  if (vInfo.w > 0.99) return vec3(0.0);
   for (int k = 0; k < ${LAMPS_PER_ORNAMENT}; k++){
     vec4 l = texelFetch(uOrnLamp, ivec2(k, int(vInfo.y + 0.5)), 0);
     if (l.w <= 0.0) continue;
@@ -85,7 +95,7 @@ vec3 lampDots(vec3 p, vec3 d, float px){
     float e = size / w; e *= e;
     s += l.w * lampLevel(l.y) * e * (ss(w * 1.25, w * 0.55, a) * 26.0 + 0.22 * w * w / (a * a + w * w * 0.6));
   }
-  return LAMP * s;
+  return LAMP * s * (1.0 - vInfo.w);
 }
 `;
 
@@ -131,6 +141,11 @@ void main(){
     col += back * T * (kind < 0.5 ? 1.0 : 0.8);
     col += pole * f1 * 0.4 * uAmbTop;
     float a = 1.0 - dot(T, vec3(0.3, 0.5, 0.2));
+    // ตอนเรียงเป็นหัวใจ: เปลวเล็กกลางลูก กับแสงที่วิ่งในเนื้อแก้วจนขอบสว่าง ตัวแก้วยังใส
+    if (vVisL.x > 0.0){
+      float k = 1.0 - c1, g = 12.0 * pow(c1, 110.0) + 0.42 * pow(c1, 12.0) + 0.045 + 0.95 * k * k * k;
+      col += LAMP * vec3(1.0, 1.1, 1.2) * g * vVisL.x; a = min(1.0, a + vVisL.x * (0.05 + 0.3 * k * k));
+    }
     outColor = vec4(col, a);
     return;
   }
@@ -147,7 +162,7 @@ void main(){
       vec3 v = l.xyz - vP; float d2 = dot(v, v); v *= inversesqrt(d2);
       float nl = dot(N, v); if (nl <= 0.0) continue;
       vec3 h = normalize(v + V); float hn = dot(h, N), hm = dot(h, m) / 0.20, ht = dot(h, t) / 0.045;
-      c += LAMP * BRASS * l.w * lampLevel(l.y) * uLampPower / (d2 + 0.0002) * nl * exp(-(hm * hm + ht * ht) / (hn * hn)) * 5.5;
+      c += LAMP * BRASS * (1.0 - vInfo.w) * l.w * lampLevel(l.y) * uLampPower / (d2 + 0.0002) * nl * exp(-(hm * hm + ht * ht) / (hn * hn)) * 5.5;
     }
   } else {
     // แก้วแดงเคลือบเงิน: สะท้อนลึกสีแดง มีผิวใสด้านนอก
@@ -162,6 +177,8 @@ void main(){
     c = min(c, vec3(0.40, 0.03, 0.035)); // ไฮไลต์ขาวเมื่อพร่าบนพื้นจะกลายเป็นปื้นชมพู
 #endif
   }
+  // ลูกทึบรับแสงจากลูกแก้วข้าง ๆ
+  if (vVisL.x > 0.0){ float k = 1.0 - max(dot(N, V), 0.0); c += vVisL.x * LAMP * (kind < 2.5 ? BRASS * vec3(0.9, 1.15, 1.6) : vec3(0.52, 0.025, 0.03)) * (0.10 + 1.1 * k * k * k); }
   outColor = vec4(c, 1.0);
 }`;
 
@@ -195,6 +212,7 @@ ${studioGlsl}
 uniform vec3 uTint;         // เทียบกับทองเหลือง
 uniform float uSpread, uRough, uWarm, uFill;
 uniform vec4 uGlow;         // จุดกำเนิดแสงใกล้ตัว (แกนดาว), ความแรง
+uniform vec2 uStar;         // ความสว่างดาวเทียบปกติ, ลำแสง
 uniform vec2 uBaseAO;       // รัศมี, ความสูง ของฐาน
 in vec3 vP, vN, vM; in vec4 vX;
 #ifdef USE_KEY_SHADOW
@@ -229,7 +247,7 @@ void main(){
   if (uGlow.w > 0.0){
     vec3 g = uGlow.xyz - vP; float d2 = dot(g, g); g *= inversesqrt(d2);
     float nl = max(dot(N, g), 0.0); vec3 h = normalize(g + V);
-    float lv = lampLevel(uGlow.y) * uGlow.w * uLampPower / (d2 + 0.00006);
+    float lv = (lampLevel(uGlow.y) * uStar.x + uStar.y * 1.6) * uGlow.w * uLampPower / (d2 + 0.00006);
     c += LAMP * BRASS * uTint * lv * (nl * 0.10 + pow(max(dot(N, h), 0.0), 26.0) * 1.1 * step(0.0, dot(N, g)));
   }
   // จำกัดยอดความสว่างของโลหะ ขอบจึงไม่หยักหลัง tone mapping
@@ -314,6 +332,9 @@ in vec3 vP, vN, vAxis; in vec4 vL;
 layout(location = 0) out vec4 outColor;
 void main(){
   vec3 V = normalize(uCam - vP), N = normalize(vN);
+#ifdef CAPTURE
+  outColor = vec4(0.0, 0.0, vL.z > 0.5 ? 0.0 : vL.x * 9.0, 1.0); return;
+#endif
   float nv = max(dot(N, V), 0.0);
   vec3 env = studioEnv(vP, reflect(-V, N), 0.05);
   if (vL.z > 0.5){ outColor = vec4(vec3(0.004, 0.008, 0.005) + env * 0.05 + LAMP * vL.x * 0.05, 1.0); return; }
@@ -331,12 +352,13 @@ export const beadFrag = /* glsl */ `
 precision highp float;
 precision highp int;
 ${studioGlsl}
-uniform float uBead;
+uniform float uBead; uniform vec2 uStar;
 in vec3 vP, vN, vM; in vec4 vX;
 layout(location = 0) out vec4 outColor;
 void main(){
   vec3 V = normalize(uCam - vP), N = normalize(vN); float nv = max(dot(N, V), 0.0);
-  vec3 c = LAMP * lampLevel(vP.y) * uBead * mix(0.45, 1.0, nv);
+  float lv = lampLevel(vP.y) * uStar.x + uStar.y * 2.2;
+  vec3 c = mix(LAMP, vec3(1.0, 0.62, 0.32), sat(lv * 0.25)) * lv * (1.0 + uStar.y * 1.6) * uBead * mix(0.45, 1.0, nv);
   c += studioEnv(vP, reflect(-V, N), 0.35) * (0.10 + fres(0.04, nv)) + uAmbTop * 0.12;
   outColor = vec4(c, 1.0);
 }`;

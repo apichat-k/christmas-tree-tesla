@@ -1,15 +1,16 @@
 import { SHOOT_TEXELS } from '../tree/format';
+import { showLightGlsl } from './effects';
 import { studioGlsl, swayGlsl } from './studio';
 
 /** อ่านข้อมูลยอดกิ่ง ลำดับ texel ตรงกับ tools/bake.ts */
-const shootGlsl = /* glsl */ `
+export const shootGlsl = /* glsl */ `
 uniform highp sampler2D uShoot;
 in vec2 aId;     // ลำดับยอด, ความกว้างใบชดเชยตามจำนวนใบ
 vec4 T(int k){ int i = int(aId.x + 0.5) * ${SHOOT_TEXELS} + k; return texelFetch(uShoot, ivec2(i & 1023, i >> 10), 0); }
 `;
 
 /** แสงจากดวงไฟใกล้เคียง แยกเป็นด้านหน้าและด้านหลังใบ เพื่อให้ใบโปร่งแสงได้ */
-const lampLightGlsl = /* glsl */ `
+export const lampLightGlsl = /* glsl */ `
 vec2 lampOne(vec4 l, vec3 p, vec3 n, inout vec3 domDir, inout float dom){
   vec3 d = l.xyz - p; float r2 = dot(d, d) + 0.00035;
   // แสงตกเร็วกว่ากำลังสองเล็กน้อยเพราะใบรอบ ๆ บังกันเอง
@@ -27,12 +28,14 @@ ${studioGlsl}
 ${swayGlsl}
 ${shootGlsl}
 ${lampLightGlsl}
+${showLightGlsl}
+uniform float uCover;      // หิมะบนกิ่ง 0–1
 in vec4 aN;     // ตำแหน่งตามยอด, มุมรอบยอด, ความยาว, สุ่ม
 in vec2 aV;     // ตามความยาวใบ, ซ้ายขวา
 uniform float uPixel;      // ขนาดหนึ่งพิกเซลที่ระยะ 1 เมตร
 uniform mat4 uShadowMatV;
 out vec3 vP, vN, vSide;
-out vec4 vUv;     // ตามใบ, ซ้ายขวา, สุ่ม, ตำแหน่งตามยอด
+out vec4 vUv;     // ตามใบ, ซ้ายขวา, ไฟมือที่ส่องถึง, หิมะ
 out vec4 vVis;    // key, rimR, rimL, แสงรอบ
 out vec4 vLamp;   // หน้า, หลัง, ความแรงดวงเด่น, สีอ่อนแก่
 out vec3 vLampDir;
@@ -78,6 +81,19 @@ void main(){
   float w = 0.00108 * aId.y * mix(0.9, 1.1, h2);
   float dist = length(uCam - p);
   w = max(w, uPixel * dist * 0.42);
+  vec4 v = T(3);
+  float c0 = mix(v.w, t4.x, clamp(s * 1.1 - 0.1, 0.0, 1.0));
+  float snow = 0.0;
+  if (uCover > 0.0){
+    // เกาะเฉพาะด้านที่เห็นฟ้า เริ่มเป็นหย่อม ๆ แล้วค่อยเต็ม และไม่เกาะใกล้หลอดไฟที่อุ่น
+    vec4 hot = T(5); vec3 hd = hot.xyz - p;
+    float sky = ss(0.12, 0.72, c0 + dot(v.xyz, vec3(0.0, 1.0, 0.0))) * ss(0.30, 0.72, top);
+    float patchy = 0.34 * noise2(p.xz * 13.0 + p.y * 5.0) + 0.22 * fract(seed * 5.7) + 0.44 * h1;
+    float warm = 0.45 * lampLevel(hot.y) * exp(-dot(hd, hd) * 900.0);
+    snow = ss(patchy - 0.10, patchy + 0.16, uCover * 1.22 * sky - warm);
+    w *= 1.0 + 0.55 * snow; p += vec3(0.0, 0.0010 * snow, 0.0);
+    face = normalize(mix(face, vec3(0.0, 1.0, 0.0), snow * 0.65)); prof = mix(prof, max(prof, t < 0.99 ? 0.95 : 0.0), snow);
+  }
   p += side * aV.y * w * prof;
   vec3 n = normalize(face - nd * (0.20 * t));
 
@@ -85,8 +101,6 @@ void main(){
   vec3 moved = sway(p, br, f);
 
   // การบังแสงรอบทิศที่คำนวณไว้ ไล่จากโคนยอดถึงปลาย และจากโคนใบถึงปลายใบ
-  vec4 v = T(3);
-  float c0 = mix(v.w, t4.x, clamp(s * 1.1 - 0.1, 0.0, 1.0));
   float local = mix(0.42, 1.0, ss(0.0, 0.85, t)) * mix(0.72, 1.0, top);
   vec3 lk = normalize(uLC[0] - p), lr = normalize(uLC[1] - p), ll = normalize(uLC[2] - p);
   vVis = vec4(visTo(v, c0, lk), visTo(v, c0, lr), visTo(v, c0, ll), (c0 + 0.45 * dot(v.xyz, n)) ) * vec4(vec3(mix(0.6, 1.0, local)), local);
@@ -102,10 +116,10 @@ void main(){
   float rn = dot(rest.xyz, n) * 0.5;
   e += rl * vec2(max(rest.w * 0.25 + rn, 0.0), max(rest.w * 0.25 - rn, 0.0)) * local;
   float tint = clamp(0.55 * fract(t9.z) + 0.45 * h1 + young * 0.35 * ss(0.35, 1.0, s) - 0.1, 0.0, 1.0);
-  vLamp = vec4(e * uLampPower, dom * uLampPower, tint);
+  vLamp = vec4(e * uLampPower + showLight(pc, n, v, c0) * local, dom * uLampPower, tint);
   vLampDir = dd;
 
-  vP = moved; vN = n; vSide = side; vUv = vec4(t, aV.y, h3, s);
+  vP = moved; vN = n; vSide = side; vUv = vec4(t, aV.y, uLI[3].x > 0.0 ? visTo(v, c0, normalize(uLC[3] - p)) * mix(0.6, 1.0, local) : 0.0, snow);
 #ifdef USE_KEY_SHADOW
   vShadow = uShadowMatV * vec4(moved + n * 0.002 + lk * 0.006, 1.0);
 #endif
@@ -152,6 +166,7 @@ void main(){
   alb *= mix(0.55, 1.0, ss(0.0, 0.22, vUv.x));
   vec3 thr = THROUGH * mix(0.55, 1.35, vLamp.w) * mix(0.4, 1.0, ss(0.1, 1.0, vUv.x));
   float gloss = up > 0.0 ? 1.0 : 0.35;
+  alb = mix(alb, vec3(0.27, 0.315, 0.37) * mix(0.62, 1.05, ss(0.1, 0.8, vUv.x)), vUv.w * ss(1.0, 0.35, abs(x) * 0.8)); thr *= 1.0 - vUv.w; gloss *= 1.0 - 0.8 * vUv.w;
 
   float sh = 1.0;
 #ifdef USE_KEY_SHADOW
@@ -172,8 +187,8 @@ void main(){
   if (uLI[3].x > 0.0){
     vec3 l = uLC[3] - vP; float r2 = dot(l, l); l *= inversesqrt(r2);
     float a = dot(N, l); vec3 h = normalize(l + V);
-    vec3 E = uLI[3] * vVis.w * 2.0 * dot(uLC[3], uLC[3]) / r2;
-    c += E * (alb * max(a, 0.0) + thr * max(-a, 0.0)) * 0.3183 + E * lobe(N, h, 26.0) * 0.05 * gloss * max(a, 0.0);
+    vec3 E = uLI[3] * vUv.z * dot(uLC[3], uLC[3]) / r2;
+    c += E * (alb * max((a + 0.2) / 1.2, 0.0) + thr * max(-a, 0.0)) * 0.3183 + E * lobe(N, h, 26.0) * fres(0.045, dot(V, h)) * gloss * max(a, 0.0) * 1.15;
   }
   c += alb * mix(uAmbLow, uAmbTop, N.y * 0.5 + 0.5) * vVis.w;
   float edge = fres(0.04, dot(N, V));
@@ -181,6 +196,7 @@ void main(){
 
   // ไฟประดับส่องลงบนใบ: ด้านที่เรามองเห็น กับแสงที่ทะลุมาจากอีกด้าน
   vec2 e = up > 0.0 ? vLamp.xy : vLamp.yx;
+  e = min(e, vec2(mix(60.0, 1.2, vUv.w))); // หิมะไม่ขาวโพลนข้างหลอดไฟ
   vec3 lampc = (alb * e.x + thr * e.y) * 0.3183;
   vec3 h = normalize(vLampDir + V);
   lampc += vLamp.z * lobe(N, h, 30.0) * fres(0.045, dot(V, h)) * gloss * 1.5 * max(dot(N, vLampDir), 0.0);
@@ -246,6 +262,7 @@ export const twigFrag = /* glsl */ `
 precision highp float;
 precision highp int;
 ${studioGlsl}
+uniform float uCover;
 in vec3 vP, vN; in vec4 vVis; in vec3 vLampE; in vec2 vBark;
 #ifdef USE_KEY_SHADOW
 in vec4 vShadow;
@@ -255,6 +272,7 @@ void main(){
   vec3 N = normalize(vN);
   float old = ss(1.0, 4.0, vBark.x);
   vec3 alb = mix(vec3(0.080, 0.056, 0.026), vec3(0.046, 0.037, 0.030), old) * (0.72 + 0.5 * noise1(vBark.y));
+  if (uCover > 0.0) alb = mix(alb, vec3(0.50, 0.53, 0.56), ss(0.15, 0.7, N.y) * ss(0.25, 0.8, uCover * ss(0.15, 0.45, vVis.w)));
   float sh = 1.0;
 #ifdef USE_KEY_SHADOW
   sh = keyShadow(vShadow, gl_FragCoord.xy);
@@ -262,6 +280,7 @@ void main(){
   vec3 c = vec3(0.0);
   float vis[3] = float[3](vVis.x * mix(0.12, 1.0, sh), vVis.y, vVis.z);
   for (int i = 0; i < 3; i++) c += uLI[i] * vis[i] * max(dot(N, normalize(uLC[i] - vP)), 0.0);
+  c += uLI[3] * vVis.w * 1.3 * max(dot(N, normalize(uLC[3] - vP)), 0.0);
   c = alb * (c * 0.3183 + mix(uAmbLow, uAmbTop, N.y * 0.5 + 0.5) * vVis.w);
   vec3 l = alb * vLampE * 0.3183;
 #ifdef CAPTURE
