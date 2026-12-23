@@ -7,6 +7,8 @@ export type Pose = 'none' | 'open' | 'fist' | 'pinch' | 'two' | 'point';
 export interface Hand {
   x: number; y: number;
   side: string;
+  /** ท่าที่โมเดลอ่านเอง ว่างถ้าไม่มั่นใจ */
+  said: string;
   palm: number;
   /** ความเหยียด: ชี้ กลาง นาง ก้อย */
   finger: [number, number, number, number];
@@ -40,7 +42,7 @@ export function readHand(s: HandSample, aspect: number, mirrored: boolean): Hand
   const raw = (v1.x * v2.y - v1.y * v2.x) * (mirrored ? 1 : -1);
   return {
     x: mean(p[0]!.x, p[5]!.x, p[9]!.x, p[13]!.x, p[17]!.x), y: mean(p[0]!.y, p[5]!.y, p[9]!.y, p[13]!.y, p[17]!.y),
-    side: s.label, palm, finger,
+    side: s.label, said: s.score >= HANDS.finger.vote ? s.gesture : '', palm, finger,
     pinch: (dist(p[4]!, p[8]!) / palm + dist(w[4]!, w[8]!) / palm3) / 2,
     tilt: tilt(p[0]!, p[9]!), pointTilt: tilt(p[5]!, p[8]!),
     facing: (s.label === 'Right') === (raw < 0),
@@ -62,6 +64,13 @@ export function classify(h: Hand, prev: Pose, holding: boolean, closing: boolean
   if (up('open', i) && up('open', m) && up('open', r) && up('open', l)) return 'open';
   if (up('two', i) && up('two', m) && down('two', r) && down('two', l)) return 'two';
   if (up('point', i) && down('point', m) && down('point', r) && down('point', l)) return 'point';
+  // พับนิ้วไม่สนิท: ดูว่านิ้วที่ชูตรงกว่านิ้วที่เหลือชัดเจนหรือไม่ และให้โมเดลช่วยยืนยันเมื่อก้ำกึ่ง
+  const apart = (p: Pose, name: string, raised: number, folded: number) => {
+    const keep = prev === p || h.said === name;
+    return raised > (keep ? F.raisedKeep : F.raised) && raised - folded > (keep ? F.overKeep : F.over) && folded < F.folded;
+  };
+  if (apart('two', 'Victory', Math.min(i, m), Math.max(r, l))) return 'two';
+  if (apart('point', 'Pointing_Up', i, Math.max(m, r, l))) return 'point';
   return 'none';
 }
 

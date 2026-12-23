@@ -47,6 +47,9 @@ const pause = (shots: Shot[], at: number, add: number) => {
   const gap = Array.from({ length: Math.round(add / 66.7) }, (_, i) => ({ t: at + i * 66.7, hands: [] }));
   return [...shots.filter((s) => s.t < at), ...gap, ...shots.filter((s) => s.t >= at).map((s) => ({ t: s.t + add, hands: s.hands }))];
 };
+/** วิดีโอซูมหยุดนิ่งหลังจีบ 0.6 วิ ซึ่งตอนนี้แปลว่าหยิบ จึงตัดช่วงนิ่งออกให้เหมือนคนที่จีบแล้วยกเลย */
+const prompt = (shots: Shot[]) => [...shots.filter((s) => s.t < 1560), ...shots.filter((s) => s.t >= 1900).map((s) => ({ t: s.t - 340, hands: s.hands }))];
+const script = (n: string) => (n === 'zoom' ? prompt(scene(n)) : scene(n));
 const count = (o: Out, n: string) => o.log.filter((x) => x === n).length;
 
 describe('ท่าหลัก', () => {
@@ -79,19 +82,19 @@ describe('ท่าหลัก', () => {
     expect(play(scene('swipeout')).log.filter((x) => x.startsWith('wind'))).toEqual(['wind:1']);
   });
   it('จีบบนที่ว่างแล้วเลื่อนขึ้นซูมเข้า เลื่อนลงซูมออก ทั้งจีบแบบนิ้วเหยียดและนิ้วงอ', () => {
-    const up = play(scene('zoom')), down = play(scene('zoom2'));
-    expect(up.log).toEqual(['pick:false']); expect(up.zoom).toBeGreaterThan(2);
-    expect(down.log).toEqual(['pick:false']); expect(down.zoom).toBeLessThan(0.6);
+    const up = play(prompt(scene('zoom'))), down = play(prompt(scene('zoom2')));
+    expect(up.log).toEqual([]); expect(up.zoom).toBeGreaterThan(2);
+    expect(down.log).toEqual([]); expect(down.zoom).toBeLessThan(0.6);
   });
   it('จีบตรงลูกแก้วหยิบขึ้นมา คลายนิ้วแล้วปล่อย', () => {
-    const o = play(scene('hold'), { each: (s, t) => { if (t > 2000 && t < 3800) expect(s.show.holding).toBe(true); } });
+    const o = play(scene('hold'), { each: (s, t) => { if (t > 2200 && t < 3800) expect(s.show.holding).toBe(true); } });
     expect(o.log).toEqual(['pick:true', 'drop']); expect(o.zoom).toBe(1);
   });
   it('ชูสองนิ้วค้างหิมะตกครั้งเดียว ชี้ขึ้นค้างดาวสว่างครั้งเดียว', () => {
     const a = play(scene('snow')), b = play(scene('star'));
     expect(a.log).toEqual(['snow']); expect(b.log).toEqual(['star']);
-    // ทำท่าเสร็จที่ 1.35 วิ ค้าง 0.8 วิ บวกเวลาอ่านท่าเล็กน้อย
-    for (const t of [a.at.snow!, b.at.star!]) { expect(t).toBeGreaterThan(1950); expect(t).toBeLessThan(2400); }
+    // ทำท่าเสร็จที่ 1.35 วิ ค้าง 0.6 และ 0.8 วิ บวกเวลาอ่านท่าเล็กน้อย
+    for (const [t, hold] of [[a.at.snow!, 600], [b.at.star!, 800]] as const) { expect(t).toBeGreaterThan(1150 + hold); expect(t).toBeLessThan(1600 + hold); }
   });
   it('ชี้วาดวงกลมได้ริบบิ้น ไม่ใช่ดาว', () => {
     const o = play(scene('circle'));
@@ -125,13 +128,13 @@ describe('สิ่งที่ต้องไม่ทำอะไรเลย'
 
 describe('มือหลุดเฟรมกลางท่า', () => {
   it('ถือลูกแก้วอยู่แล้วหลุดไป 0.8 วินาที ยังถือต่อ', () => {
-    const o = play(lose(scene('hold'), 1900, 2700));
+    const o = play(lose(scene('hold'), 2300, 3100));
     expect(o.log).toEqual(['pick:true', 'drop']); expect(o.at.drop!).toBeGreaterThan(3800);
   });
   it('หลุดเกิน 1.5 วินาที ปล่อยลูกแก้วและเลิกรับ', () => {
-    const o = play(pause(scene('hold'), 1900, 2600));
+    const o = play(pause(scene('hold'), 2300, 2600));
     expect(o.log.slice(0, 3)).toEqual(['pick:true', 'drop', 'lightOff']);
-    expect(o.at.drop! - 1900).toBeGreaterThan(1300); expect(o.at.drop! - 1900).toBeLessThan(1750);
+    expect(o.at.drop! - 2300).toBeGreaterThan(1300); expect(o.at.drop! - 2300).toBeLessThan(1750);
   });
   it('หลุดตอนกำมือ ไฟยังดับ และติดเมื่อกลับมาแบมือ', () => {
     const o = play(pause(scene('lamps'), 2600, 2500), { each: (s, t) => { if (t > 2300 && t < 5800) expect(s.show.lampsOn).toBe(false); } });
@@ -155,7 +158,7 @@ describe('มือหลุดเฟรมกลางท่า', () => {
 });
 
 describe('สภาพจริงที่ไม่สมบูรณ์', () => {
-  const MAIN: Record<string, string> = { lamps: 'lightOff,lamps:false,lamps:true', zoom: 'pick:false', hold: 'pick:true,drop', snow: 'snow', star: 'star', heart: 'heart' };
+  const MAIN: Record<string, string> = { lamps: 'lightOff,lamps:false,lamps:true', zoom: '', hold: 'pick:true,drop', snow: 'snow', star: 'star', heart: 'heart' };
   it('กล้องที่กลับภาพมาแล้วให้ผลเหมือนกัน เมื่อบอกว่ากลับแล้ว', () => {
     const swap = (l: string) => (l === 'Right' ? 'Left' : 'Right');
     for (const n of ['turn', 'lamps', 'swipe', 'zoom']) {
@@ -166,12 +169,12 @@ describe('สภาพจริงที่ไม่สมบูรณ์', () =
   it('พิกัดสั่นและบางภาพจับไม่ได้ ท่าหลักยังได้ผลเดิม ไม่มีคำสั่งแถม', () => {
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let round = 0; round < 6; round++) for (const [n, want] of Object.entries(MAIN)) {
-      const s = scene(n).map((f) => ({ t: f.t, hands: rnd() < 0.12 ? [] : f.hands.map((h) => ({ ...h, lm: h.lm.map((p) => ({ x: p.x + (rnd() - 0.5) * 0.007, y: p.y + (rnd() - 0.5) * 0.009 })) })) }));
+      const s = script(n).map((f) => ({ t: f.t, hands: rnd() < 0.12 ? [] : f.hands.map((h) => ({ ...h, lm: h.lm.map((p) => ({ x: p.x + (rnd() - 0.5) * 0.007, y: p.y + (rnd() - 0.5) * 0.009 })) })) }));
       expect(`${n} ${play(s).log.filter((x) => x !== 'grab' && x !== 'release').join()}`).toBe(`${n} ${want}`);
     }
   });
   it('ตรวจได้เพียงราว 11 ครั้งต่อวินาที ท่าหลักยังใช้ได้', () => {
-    for (const [n, want] of Object.entries(MAIN)) expect(`${n} ${play(scene(n).filter((_, i) => i % 4 !== 3)).log.join()}`).toBe(`${n} ${want}`);
+    for (const [n, want] of Object.entries(MAIN)) expect(`${n} ${play(script(n).filter((_, i) => i % 4 !== 3)).log.join()}`).toBe(`${n} ${want}`);
     expect(play(scene('circle').filter((_, i) => i % 4 !== 3)).log).toContain('ribbon');
   });
   it('แตะจอระหว่างใช้มือ การแตะมาก่อน', () => {

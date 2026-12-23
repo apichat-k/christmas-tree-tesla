@@ -7,6 +7,7 @@ import { SHOTS, type Shot } from './scene/look';
 import { QUALITY } from './scene/quality';
 import { World } from './scene/world';
 import { Show } from './show/show';
+import { Sound } from './sound/sound';
 import { BARE } from './tree/format';
 import { Face } from './ui/face';
 
@@ -30,6 +31,9 @@ function start() {
   const locked = pick(QUALITY, params.get('q')), still = params.has('still');
 
   const show = new Show(BARE, Number(params.get('spin') ?? shot.spin), true);
+  const sound = new Sound();
+  let heard = '';
+  show.cue = (name, v) => { sound.cue(name, v); if (name !== 'turn' && name !== 'zoom') heard = name; };
   const photo = new Photo(document.querySelector<HTMLElement>('.photo')!);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   show.calm = still || reduce.matches;
@@ -41,7 +45,8 @@ function start() {
     setup: (stage) => { if (view !== 'full') stage.frameShot(shot, show.drive.spin); },
   });
   // หน้าเปิดตั้งฉากเป็นห้องมืด
-  const face = still || view !== 'full' ? undefined : new Face(show, canvas, () => show.calm, params.has('play'));
+  const face = still || view !== 'full' ? undefined : new Face(show, canvas, () => show.calm, params.has('play'), sound);
+  if (!face) sound.start();
   const cmd = face?.cmd ?? show;
   const resize = () => show.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
   addEventListener('resize', resize);
@@ -75,7 +80,7 @@ function start() {
     stats.style.cssText = 'position:fixed;left:16px;top:12px;margin:0;font:600 22px/1.45 ui-monospace,monospace;color:#f4f2ec;background:#101110;padding:8px 14px;pointer-events:none';
   }
 
-  let last = 0, statAt = 0;
+  let last = 0, statAt = 0, met = false;
   const loop = (now: number) => {
     if (!still || world.state !== 'ready') requestAnimationFrame(loop);
     const dt = last ? now - last : 16.7;
@@ -83,6 +88,8 @@ function start() {
     last = now;
     tick(now);
     hands.tick(performance.now());
+    // เสียงตอบรับว่าเห็นมือแล้ว โดยไม่ต้องละสายตาไปอ่านข้อความ
+    if (hands.control.engaged !== met) { met = !met; if (met) sound.cue('hello'); }
     face?.tick(now);
     show.update(still ? 0 : dt / 1000);
     world.share(hands.state === 'on' || hands.state === 'paused');
@@ -95,7 +102,7 @@ function start() {
       statAt = now;
       const g = world.governor, i = world.stage?.info;
       stats.textContent = `${g.fps.toFixed(0)} fps  ${world.state === 'ready' ? world.tier : `ภาพถ่าย (${world.state})`}${locked ? ' (ล็อก)' : ''}`;
-      if (i) stats.textContent += `\n${i.width}×${i.height}  สเกล ${g.scale.toFixed(2)}\n${(i.triangles / 1e6).toFixed(2)} ล้านสามเหลี่ยม\nวัดตอนเปิด ${world.measured.toFixed(1)} ms${world.trail && `\nลดระดับ ${world.trail}`}`;
+      if (i) stats.textContent += `\n${i.width}×${i.height}  สเกล ${g.scale.toFixed(2)}\n${(i.triangles / 1e6).toFixed(2)} ล้านสามเหลี่ยม\nวัดตอนเปิด ${world.measured.toFixed(1)} ms${world.trail && `\nลดระดับ ${world.trail}`}\nล่าสุด ${heard}`;
       if (hands.tracking && hands.active) { const h = hands.control.latest; stats.textContent += `\nมือ ${hands.tracking}\n${hands.control.engaged ? 'รับคำสั่ง' : 'รอแบมือ'} ${hands.control.pose}${h ? `  ฝ่ามือ ${h.palm.toFixed(2)}  สูง ${h.y.toFixed(2)}  จีบ ${h.pinch.toFixed(2)}` : ''}`; }
     }
     if (cover === 1 || world.state === 'none') root.dataset.ready = '1';
@@ -108,7 +115,7 @@ function start() {
   if (import.meta.env.DEV || params.has('debug')) {
     // เดินเวลาแบบแน่นอนแล้ววาดเฟรมเดียว ใช้ตรวจภาพเอฟเฟกต์ ณ เวลาที่ต้องการ
     const step = (sec: number, each?: () => void) => { for (let t = 0; t < sec - 1e-6; t += 1 / 60) { each?.(); show.update(1 / 60); } };
-    Object.assign(window, { __world: world, __photo: photo, __show: show, __hands: hands, __face: face, __step: step, __draw: () => world.stage?.render(show.drive) });
+    Object.assign(window, { __world: world, __sound: sound, __photo: photo, __show: show, __hands: hands, __face: face, __step: step, __draw: () => world.stage?.render(show.drive) });
     Object.defineProperty(window, '__stage', { get: () => world.stage });
   }
 }

@@ -4,7 +4,8 @@
  */
 export class CircleTrace {
   private pts: { x: number; y: number; t: number }[] = [];
-  constructor(private readonly minSize: number, private readonly maxAge = 2600) {}
+  /** few = จำนวนจุดน้อยสุด  sweep = มุมกวาดน้อยสุด (เรเดียน) กล้องให้จุดห่างกว่านิ้วบนจอ จึงผ่อนกว่า */
+  constructor(private readonly minSize: number, private readonly maxAge = 2600, private readonly few = 10, private readonly sweep = 5.5) {}
   reset() { this.pts.length = 0; }
 
   /** คืน 1 = ตามเข็ม, −1 = ทวนเข็ม, 0 = ยังไม่ใช่วงกลม */
@@ -13,9 +14,9 @@ export class CircleTrace {
     if (last && Math.hypot(x - last.x, y - last.y) < this.minSize * 0.04) return 0;
     P.push({ x, y, t });
     while (P.length && t - P[0]!.t > this.maxAge) P.shift();
-    if (P.length < 10) return 0;
+    if (P.length < this.few) return 0;
     // เริ่มจากทั้งเส้น แล้วลองตัดหัวออก เพราะผู้ใช้มักลากตรงเข้ามาก่อนเริ่มวน
-    for (let from = 0; from <= P.length - 10; from += Math.max(1, P.length >> 3)) {
+    for (let from = 0; from <= P.length - this.few; from += Math.max(1, P.length >> 3)) {
       const r = this.test(from);
       if (r) { this.reset(); return r; }
     }
@@ -36,7 +37,7 @@ export class CircleTrace {
       rMin = Math.min(rMin, Math.hypot(p.x - cx, p.y - cy));
     }
     const turn = Math.abs(sum);
-    if (turn < 5.5 || back > turn * 1.25 || rMin < Math.min(w, h) * 0.18) return 0;
+    if (turn < this.sweep || back > turn * 1.25 || rMin < Math.min(w, h) * 0.18) return 0;
     return sum < 0 ? 1 : -1;
   }
 }

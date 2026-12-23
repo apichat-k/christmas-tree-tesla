@@ -6,6 +6,7 @@ import { isCommand } from '../input/keys';
 import type { Commands, Hits } from '../show/commands';
 import type { WorldState } from '../scene/world';
 import type { Show } from '../show/show';
+import type { Sound } from '../sound/sound';
 import { TUNE } from '../show/tuning';
 import { GUIDE, Guide, type Lesson, type Mode, type View } from './guide';
 import { shape, Wire } from './wire';
@@ -30,6 +31,16 @@ export function watch(show: Show, see: (name: Name, args: unknown[], result: unk
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...kids: (Node | string)[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 const press = (cls: string, ...kids: (Node | string)[]) => { const b = make('button', cls, ...kids); b.type = 'button'; return b; };
 const two = (at: HTMLElement, [a, b]: readonly [string, string]) => at.replaceChildren(make('span', '', a), make('span', '', b));
+
+const NS = 'http://www.w3.org/2000/svg';
+/** ลายเส้นวาดเอง เส้นสุดท้ายคือขีดฆ่า เห็นเฉพาะตอนปิด */
+const NOTE = ['M11 25V8.5L25 6v16.5', 'M11 25a4 3.4 0 1 1-8 0a4 3.4 0 1 1 8 0', 'M25 22.5a4 3.4 0 1 1-8 0a4 3.4 0 1 1 8 0', 'M4 4L28 29'];
+const BELL = ['M6 23c3-2.6 3-6 3-10a7 7 0 0 1 14 0c0 4 0 7.4 3 10Z', 'M13.5 26.5a2.6 2.6 0 0 0 5 0', 'M16 6V3.5', 'M4 4L28 29'];
+const icon = (paths: string[]) => {
+  const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 32 32'); s.setAttribute('aria-hidden', 'true');
+  for (const d of paths) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }
+  return s;
+};
 
 const memory = {
   get learned() { try { return localStorage.getItem('tree.learned') === '1'; } catch { return false; } },
@@ -71,9 +82,11 @@ export class Face {
   get inviting() { return this.scene === 'open' && this.camera; }
   private camWire = new Wire('open'); private camText = make('span');
   private cam = press('cam', this.camWire.svg, this.camText); private help = press('help');
-  private bar = make('div', 'bar', this.cam, this.help);
+  private music = press('part', icon(NOTE)); private effects = press('part', icon(BELL));
+  private bar = make('div', 'bar', this.cam, make('div', 'side', this.help, this.music, this.effects));
+  private heardAt = 0;
 
-  constructor(private readonly show: Show, canvas: HTMLElement, private readonly calm: () => boolean, play: boolean) {
+  constructor(private readonly show: Show, canvas: HTMLElement, private readonly calm: () => boolean, play: boolean, private readonly sound: Sound) {
     const w = this.w, coarse = matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
     this.pointer = coarse ? 'touch' : 'mouse';
     document.documentElement.lang = w.lang; document.title = w.title; canvas.setAttribute('aria-label', w.canvas);
@@ -96,6 +109,11 @@ export class Face {
     // กดด้วยนิ้วหรือเมาส์แล้วไม่เก็บโฟกัสไว้ ไม่อย่างนั้น Space จะกดปุ่มแทนการสั่งไฟ
     const tapped = (b: HTMLButtonElement, run: (e: MouseEvent) => void) => b.addEventListener('click', (e) => { if (e.detail > 0) { b.blur(); if (!this.pressed || !b.contains(this.pressed)) return; } run(e); });
     tapped(this.cam, () => this.toggleCamera());
+    this.music.append(make('span', '', w.music)); this.effects.append(make('span', '', w.effects));
+    tapped(this.music, () => sound.toggle('music')); tapped(this.effects, () => sound.toggle('effects'));
+    sound.onchange = () => this.volume(); this.volume();
+    // เสียงเริ่มเดินแล้ว โชว์ปุ่มปิดเสียงให้รู้ว่าอยู่ตรงไหน
+    sound.onstart = () => { this.heardAt = performance.now(); };
     tapped(this.help, (e) => { if (this.guide.active) { this.guide.skip(); if (this.virgin) this.show.lamps(true); } else this.guide.start(this.hands?.active ? 'hand' : this.kind(e), this.order); });
 
     // ฟังก่อนตัวรับการแตะของฉาก: แตะที่ต้นตรง ๆ ก็คือเลือกเล่นด้วยการแตะ และการแตะนั้นใช้ได้เลย
@@ -104,10 +122,12 @@ export class Face {
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       this.wake();
-      if (e.code === 'KeyC' && !e.repeat) { if (this.scene === 'open') this.choose('hand'); else this.toggleCamera(); }
+      if (e.code === 'KeyM' && !e.repeat) sound.toggle('music');
+      else if (e.code === 'KeyN' && !e.repeat) sound.toggle('effects');
+      else if (e.code === 'KeyC' && !e.repeat) { if (this.scene === 'open') this.choose('hand'); else this.toggleCamera(); }
       else if (this.scene === 'open' && isCommand(e.code) && !(e.target instanceof HTMLButtonElement)) this.choose('mouse');
     }, { capture: true });
-    if (play) { this.scene = 'play'; this.virgin = false; this.invite.hidden = true; } else { show.setLamps(false); show.studio(0, true); }
+    if (play) { this.sound.start(); this.scene = 'play'; this.virgin = false; this.invite.hidden = true; } else { show.setLamps(false); show.studio(0, true); }
     addEventListener('resize', () => this.fit());
     this.fit();
     // ความกว้างข้อความเปลี่ยนเมื่อฟอนต์มาถึง
@@ -183,6 +203,7 @@ export class Face {
   private choose(mode: Mode) {
     if (this.scene !== 'open') return;
     this.scene = 'play';
+    this.sound.start();
     this.onchoose(mode);
     this.invite.classList.add('gone');
     setTimeout(() => { this.invite.hidden = true; }, 220);
@@ -212,6 +233,9 @@ export class Face {
     else if (s === 'paused') { this.quiet(); if (this.virgin) this.show.lamps(true); }
     g.pause(s === 'paused');
     this.label();
+  }
+  private volume() {
+    for (const [b, p] of [[this.music, 'music'], [this.effects, 'effects']] as const) b.setAttribute('aria-pressed', String(this.sound.on[p]));
   }
   private get order() { return this.flat ? GUIDE.flat : GUIDE.order; }
   private quiet() { this.noteTill = 0; }
@@ -266,6 +290,7 @@ export class Face {
     this.report(now);
     const awake = this.scene === 'play' && (t - this.awake < AWAKE || this.bar.contains(document.activeElement));
     this.bar.classList.toggle('awake', awake);
+    this.bar.classList.toggle('heard', this.scene === 'play' && t - this.heardAt < 6500 && this.heardAt > 0);
     this.help.textContent = this.guide.active ? this.w.skip : h?.active ? this.w.helpHand : this.w.help;
   }
 
@@ -283,7 +308,7 @@ export class Face {
     if (t < OPENING.invite) return;
     // ไม่มีกล้องก็ไม่มีอะไรให้เลือก สอนท่าแรกด้วยการแตะได้เลย
     if (!this.camera) {
-      this.scene = 'play'; this.invite.hidden = true;
+      this.scene = 'play'; this.invite.hidden = true; this.sound.start();
       if (memory.learned) this.show.lamps(true); else this.guide.start(this.pointer, this.order);
       return;
     }

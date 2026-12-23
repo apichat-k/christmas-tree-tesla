@@ -10,6 +10,9 @@
 
 พิกัดมือใน `tests/fixtures/hands.json.gz` ได้จากการให้ MediaPipe อ่านวิดีโอมือสามมิติที่เรนเดอร์เอง ใช้โมเดลมือจาก [@webxr-input-profiles/assets](https://www.npmjs.com/package/@webxr-input-profiles/assets) 1.0.20 (MIT) ใน repo มีแต่ตัวเลขพิกัด ไม่มีตัวโมเดลและไม่มีภาพคน
 
+เพลงและเสียงเอฟเฟกต์สังเคราะห์ด้วยโค้ดใน `src/sound/` ไม่มีไฟล์เสียงจากภายนอก ทำนองเป็นสมบัติสาธารณะและเรียบเรียงใหม่สำหรับงานนี้:
+*O Tannenbaum* (พื้นบ้านเยอรมัน), *Stille Nacht* (Franz Xaver Gruber, 1818), *The First Nowell* (พื้นบ้านอังกฤษ)
+
 ต้นไม้ ของตกแต่ง พื้นผิว และแสงทั้งหมดสร้างด้วยโค้ดใน repo นี้ ไม่ได้ใช้โมเดล 3D, texture หรือ HDRI จากภายนอก
 ภาพถ่ายสำรองใน `public/photo/` ถ่ายจากฉากสามมิติของงานนี้เองด้วย `tools/photo.cjs`
 

@@ -39,6 +39,10 @@ export interface Drive {
   bend: Float32Array;
 }
 
+export type ShowCue = 'lamp' | 'dark' | 'starlit' | 'wind' | 'snow' | 'star' | 'ribbon' | 'heart' | 'beat' | 'pick' | 'drop' | 'turn' | 'zoom';
+/** จำนวนขั้นเสียงของไฟที่ไล่ขึ้นทั้งต้น ของการซูมจนสุด และมุมหมุนต่อหนึ่งเสียง (เรเดียน) */
+const STEPS = { lamps: 12, zoom: 8, turn: 0.42 };
+
 /** จุดบนเส้นรูปหัวใจ เรียงห่างเท่ากันตามความยาวเส้น เริ่มจากรอยเว้าบน วนตามเข็ม */
 export function heartPoints(n: number): [number, number][] {
   const at = (t: number): [number, number] => [16 * Math.sin(t) ** 3 / 17, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t) + 2.5) / 17];
@@ -62,6 +66,9 @@ export class Show implements Commands, Hits {
   calm = false;
   /** ยังโหลดต้นไม้สามมิติไม่เสร็จ: ไม่หมุนเอง ภาพนิ่งกับของจริงจะได้ซ้อนกันพอดี */
   waiting = false;
+  /** จังหวะที่ควรมีเสียง เรียกตรงเวลาที่ภาพเกิดขึ้นจริง ฉากไม่รู้จักตัวสร้างเสียง */
+  cue: (name: ShowCue, v?: number) => void = () => {};
+  private turned = 0; private step = 0;
   private aspect = 1.6; private half = 392;
   private fit = 1;
 
@@ -167,7 +174,7 @@ export class Show implements Commands, Hits {
 
   wind(x: number, y: number, strength: number) {
     const s = clamp(strength, 0, 1) * (this.calm ? 0.45 : 1);
-    if (s > 0.02) this.sway.gust(x, -y * 0.7, s);
+    if (s > 0.02) { this.sway.gust(x, -y * 0.7, s); this.cue('wind', x < 0 ? -s : s); }
   }
 
   lamps(on = !this.lit) { this.lit = on; }
@@ -175,17 +182,18 @@ export class Show implements Commands, Hits {
   /** ตั้งไฟทันทีโดยไม่ไล่ ใช้ตอนเปิดหน้า */
   setLamps(on: boolean) { this.lit = on; this.lineV = 0; this.drive.lamps.line = on ? TUNE.lamps.top : TUNE.lamps.bottom; }
 
-  snow() { this.fallLeft = TUNE.snow.fall; }
-  star() { this.beamLeft = TUNE.star.beamHold; this.stepBack(); }
+  snow() { this.fallLeft = TUNE.snow.fall; this.cue('snow'); }
+  star() { this.cue('star'); this.beamLeft = TUNE.star.beamHold; this.stepBack(); }
   ribbon() {
     if (!this.tree.branches) return;
     if (this.ribbonT >= 0 && this.ribbonT < TUNE.ribbon.head) return;
+    this.cue('ribbon');
     this.ribbonT = 0; this.drive.ribbon.phase = -this.drive.spin; this.stepBack();
   }
   heart() {
     if (this.heartT >= 0 || !this.tree.ornaments) return;
     this.drop(); this.stepBack();
-    this.heartT = 0;
+    this.heartT = 0; this.cue('heart');
     // จับคู่ลูกแก้วกับตำแหน่งตามมุมรอบจุดกลาง ทางลอยจึงไม่ไขว้กัน
     const n = this.tree.ornaments, ang = (x: number, y: number) => Math.atan2(x, y);
     const balls = Array.from({ length: n }, (_, i) => { const [x, y] = this.toWorld(...this.sway.hang(i)); return { i, a: ang(x, y - 0.95) }; }).sort((a, b) => a.a - b.a);
@@ -199,10 +207,11 @@ export class Show implements Commands, Hits {
   get close() { return this.zoomS.to > 0.12; }
 
   get holding() { return this.wanted >= 0; }
-  drop() { this.wanted = -1; }
-  aim(x: number, y: number, reach?: number) { this.aimed = this.holding || this.heartT >= 0 ? -1 : this.ballAt(x, y, reach); this.aimLeft = 0.25; }
+  drop() { if (this.wanted >= 0) this.cue('drop'); this.wanted = -1; }
+  aim(x: number, y: number, reach?: number) { this.aimed = this.holding || this.heartT >= 0 ? -1 : this.ballAt(x, y, reach, reach ? this.aimed : -1); this.aimLeft = 0.25; }
   pick(x: number, y: number, reach?: number): boolean {
-    const id = this.ballAt(x, y, reach);
+    // ลูกที่เรืองอยู่คือลูกที่ผู้ใช้เห็นว่าจะได้
+    const id = reach && this.aimed >= 0 ? this.aimed : this.ballAt(x, y, reach);
     if (id < 0 || id === this.wanted) return false;
     this.take(id);
     return true;
@@ -214,7 +223,7 @@ export class Show implements Commands, Hits {
     const k = seen.findIndex((b) => b.id === this.wanted);
     this.take(seen[(k + 1) % seen.length]!.id);
   }
-  private take(id: number) { this.endHeart(); this.wanted = id; this.heroId = id; this.release(); }
+  private take(id: number) { this.endHeart(); this.wanted = id; this.heroId = id; this.release(); this.cue('pick'); }
   private endHeart() { if (this.heartT >= 0 && this.heartT < TUNE.heart.hold) this.heartT = TUNE.heart.hold; }
 
   // ------------------------------------------------------------ จอ ↔ ฉาก
@@ -248,13 +257,15 @@ export class Show implements Commands, Hits {
     }
     return list;
   }
-  private ballAt(x: number, y: number, reach = 32 / this.half) {
+  /** keep คือลูกที่เล็งอยู่ ต้องมีลูกอื่นใกล้กว่าชัดเจนจึงเปลี่ยน ไม่อย่างนั้นแสงจะกระโดดไปมา */
+  private ballAt(x: number, y: number, reach = 32 / this.half, keep = -1) {
     let best = -1, score = Infinity;
     // จุดแตะอย่างน้อย 64 px แม้ลูกแก้วบนจอจะเล็กกว่านั้น
     for (const b of this.frontBalls()) {
       const d = Math.hypot(b.x - x, b.y - y);
       if (d > Math.max(b.r * 1.15, reach)) continue;
-      if (d - b.r < score) { score = d - b.r; best = b.id; }
+      const s = d - b.r - (b.id === keep ? 0.05 : 0);
+      if (s < score) { score = s; best = b.id; }
     }
     return best;
   }
@@ -295,6 +306,8 @@ export class Show implements Commands, Hits {
       d.spin += idle * dt + (this.spinV - idle) * T * (1 - e);
       this.spinV = idle + (this.spinV - idle) * e;
     }
+    // หมุนเองช้า ๆ ไม่มีเสียง
+    if (Math.abs(this.spinV) > 0.3 && (this.turned += Math.abs(this.spinV) * dt) > STEPS.turn) { this.turned = 0; this.cue('turn', this.spinV); }
   }
 
   private moveLamps(dt: number) {
@@ -304,8 +317,10 @@ export class Show implements Commands, Hits {
     const was = L.line, top = this.tree.star[1] + 0.05;
     L.line = clamp(L.line + this.lineV * dt, T.bottom, T.top);
     if (L.line === T.top || L.line === T.bottom) this.lineV = 0;
+    const at = (y: number) => Math.floor(clamp((y - T.bottom) / (top - T.bottom), 0, 0.999) * STEPS.lamps), k = at(L.line);
+    if (k !== at(was) || (this.lit && was === T.bottom && L.line > was)) this.cue(L.line > was ? 'lamp' : 'dark', k);
     // แนวไฟไปถึงดาว: ดาววาบแล้วสงบลง
-    if (was < top && L.line >= top && this.lit) this.starS.v += TUNE.star.finale;
+    if (was < top && L.line >= top && this.lit) { this.starS.v += TUNE.star.finale; this.cue('starlit'); }
     L.front = clamp(this.lineV / T.up, 0, 1);
     L.level = 1 - Math.max(0.55 * this.heartAmount(), 0.6 * this.drive.star.beam, 0.45 * this.ribbonGlow());
   }
@@ -322,6 +337,8 @@ export class Show implements Commands, Hits {
     const hold = this.holdS;
     hold.to = this.holding ? 1 : 0;
     const h = hold.step(dt), user = this.zoomS.step(dt), z = Math.max(user, lerp(user, Math.max(user, TUNE.hold.zoom), h)), s = smooth(0, 1, z);
+    const at = Math.round(user * STEPS.zoom);
+    if (at !== this.step) { this.step = at; this.cue('zoom', at); }
     c.y = lerp(V.y, this.heightS.step(dt), s);
     c.pitch = lerp(V.pitch, V.nearPitch, s);
     c.distance = this.distanceAt(z, c.y);
@@ -395,7 +412,10 @@ export class Show implements Commands, Hits {
     const d = this.drive, n = this.tree.ornaments, o = this.tree.ornament, B = d.balls;
     const spinA = dt ? (this.spinV - this.lastV) / dt : 0;
     this.lastV = this.spinV;
+    const beatAt = this.heartT;
     if (this.heartT >= 0 && (this.heartT += dt) > TUNE.heart.hold + 3.4) this.heartT = -1;
+    // ตรงกับยอดคลื่นของ beat ด้านล่าง
+    for (const b of [2.4, 3.41]) if (beatAt >= 0 && beatAt < b && this.heartT >= b) this.cue('beat');
     const inHeart = (i: number) => this.heartT >= 0 && this.heartT > this.slot[i]! * TUNE.heart.stagger && this.heartT < TUNE.heart.hold + (n - 1 - this.slot[i]!) * TUNE.heart.stagger;
     const k = this.camera(), beat = this.heartT < 0 ? 0 : Math.max(0, Math.sin((this.heartT - 2.2) * 6.2)) ** 6 * smooth(2.1, 2.3, this.heartT) * (1 - smooth(4.0, 4.2, this.heartT));
 
