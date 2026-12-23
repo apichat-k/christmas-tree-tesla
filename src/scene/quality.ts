@@ -40,8 +40,11 @@ export const TIERS: Tier[] = ['low', 'mid', 'high'];
 const FLOOR: Record<Tier, number> = { high: 0.62, mid: 0.62, low: 0.45 };
 /** ช้ากว่านี้ต่อเนื่อง (ms ต่อเฟรม) ภาพถ่ายดูดีกว่าภาพกระตุก */
 const STUCK = { ms: 125, after: 5000 };
-/** เวลาวาดเทียบกับระดับกลาง วัดจากเครื่องเดียวกัน ใช้แปลงผลวัดของระดับหนึ่งเป็นอีกระดับ */
-const COST: Record<Tier, number> = { high: 1.9, mid: 1, low: 0.38 };
+/**
+ * เวลาวาดเทียบกับระดับกลาง ใช้แปลงผลวัดของระดับหนึ่งเป็นอีกระดับ
+ * low มาจาก Model 3 (Ryzen): low 11.3 ms, mid 15.2 ms ส่วน high ประเมินจากตัววาดซอฟต์แวร์
+ */
+const COST: Record<Tier, number> = { high: 1.9, mid: 1, low: 0.74 };
 
 /**
  * ปรับคุณภาพระหว่างใช้งานจากช่วงห่างของเฟรมจริง
@@ -88,10 +91,11 @@ export class Governor {
   }
 }
 
-/** เลือกระดับแรกจากเวลาที่ GPU ใช้วาดจริง from คือระดับที่ใช้ตอนวัด */
+/** เลือกระดับแรกจากเวลาที่ GPU ใช้วาดจริง from คือระดับที่ใช้ตอนวัด ขึ้นได้ทีละระดับเพราะค่าที่แปลงมาเป็นแค่การประเมิน */
 export function pickTier(measured: number, from: Tier = 'mid'): Tier {
   const ms = measured / COST[from];
-  return ms < 6.5 ? 'high' : ms < 19 ? 'mid' : 'low';
+  const fit = ms < 6.5 ? 2 : ms < 19 ? 1 : 0;
+  return TIERS[Math.min(fit, TIERS.indexOf(from) + 1)]!;
 }
 
 /** ระดับล่างยังลดพิกเซลได้อีกราวครึ่ง ถ้าเกินนี้ถึงลดก็ยังกระตุก */

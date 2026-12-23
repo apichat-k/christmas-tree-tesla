@@ -19,8 +19,11 @@ describe('เลือกระดับคุณภาพ', () => {
     expect(g.scale).toBeGreaterThan(0.38);
   });
   it('จำระดับจากคราวก่อนได้ แต่วัดซ้ำแล้วเลื่อนขึ้นหรือลงได้', () => {
-    expect(pickTier(3, 'low')).toBe('mid'); expect(pickTier(14, 'low')).toBe('low');
+    expect(pickTier(3, 'low')).toBe('mid'); expect(pickTier(20, 'low')).toBe('low');
     expect(pickTier(10, 'high')).toBe('high'); expect(pickTier(20, 'high')).toBe('mid'); expect(pickTier(70, 'high')).toBe('low');
+  });
+  it('ค่าที่วัดจาก Model 3 จริงได้ระดับกลางเสมอ ไม่ว่าคราวก่อนจะจบที่ระดับไหน', () => {
+    expect(pickTier(15.2, 'mid')).toBe('mid'); expect(pickTier(11.3, 'low')).toBe('mid');
   });
   it('ลดสุดแล้วยังกระตุกจึงยอมใช้ภาพถ่าย แต่ 15 fps ยังไม่ถือว่ากระตุก', () => {
     expect(run('low', 200, 40).g.stuck).toBe(true); expect(run('low', 66, 60).g.stuck).toBe(false);

@@ -1,7 +1,7 @@
 import type { Show } from '../show/show';
 import { parseTree, type TreeData } from '../tree/format';
 import { download, persist } from './load';
-import { Governor, pickTier, QUALITY, type Tier, tooSlow } from './quality';
+import { Governor, pickTier, QUALITY, TIERS, type Tier, tooSlow } from './quality';
 import type { Stage } from './stage';
 
 /** loading = กำลังโหลดหรือสร้าง  retry = โหลดพลาด กำลังลองใหม่เอง  ready = แสดงอยู่  lost = GPU หลุดชั่วคราว  none = เครื่องนี้แสดงสามมิติไม่ได้ ใช้ภาพถ่ายไปตลอด */
@@ -12,10 +12,14 @@ declare const __TREE_BYTES__: number;
 /** GPU หลุดเกินนี้ภายในช่วงเวลา (ms) ถือว่าเครื่องรับไม่ไหว ลดระดับก่อน แล้วจึงเลิก */
 const LOSS = { window: 120000, drop: 2, quit: 4 };
 
+/** การจับมือแย่ง GPU กับการวาด ระดับที่ไหวจึงต่างกัน ต้องจำแยก ไม่อย่างนั้นเปิดกล้องครั้งเดียวภาพจะหยาบไปตลอด */
+type Load = 'alone' | 'hands';
+const KEY: Record<Load, string> = { alone: 'tree.tier', hands: 'tree.tier.hands' };
 const memory = {
-  get tier(): Tier | undefined { try { const t = localStorage.getItem('tree.tier'); return t && t in QUALITY ? (t as Tier) : undefined; } catch { return undefined; } },
-  set tier(t: Tier | undefined) { try { if (t) localStorage.setItem('tree.tier', t); } catch { /* โหมดส่วนตัว: วัดใหม่คราวหน้า */ } },
+  get(l: Load): Tier | undefined { try { const t = localStorage.getItem(KEY[l]); return t && t in QUALITY ? (t as Tier) : undefined; } catch { return undefined; } },
+  set(l: Load, t: Tier) { try { localStorage.setItem(KEY[l], t); } catch { /* โหมดส่วนตัว: วัดใหม่คราวหน้า */ } },
 };
+const lower = (a: Tier, b: Tier) => (TIERS.indexOf(a) < TIERS.indexOf(b) ? a : b);
 
 /** ลองขอ context จริง แล้วคืนทันที เพราะเบราว์เซอร์จำกัดจำนวน */
 function webgl2() {
@@ -39,17 +43,40 @@ export class World {
   measured = 0;
   governor: Governor;
   onchange: (s: WorldState) => void = () => {};
+  /** การเปลี่ยนระดับล่าสุด แสดงใน ?stats */
+  trail = '';
   private next: Tier | undefined;
+  private load: Load = 'alone';
+  private fit: Record<Load, Tier>;
   private losses: number[] = [];
   private down = false;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly show: Show, private readonly base: string, private readonly o: Options) {
-    this.tier = o.locked ?? memory.tier ?? 'mid';
+    this.tier = o.locked ?? memory.get('alone') ?? 'mid';
+    this.fit = { alone: this.tier, hands: memory.get('hands') ?? 'high' };
     this.governor = this.govern(this.tier);
   }
 
   private set(s: WorldState) { if (s === this.state) return; this.state = s; this.onchange(s); }
-  private govern(t: Tier) { return new Governor(t, (tier, scale) => { this.next = tier; if (this.stage) this.stage.pixelScale = scale; }); }
+  private govern(t: Tier) { return new Governor(t, (tier, scale) => {
+    if (tier !== this.tier && tier !== this.next) this.trail = `${this.tier}→${tier} ${this.governor.fps.toFixed(0)} fps${this.load === 'hands' ? ' ตอนจับมือ' : ''}`;
+    this.next = tier;
+    if (this.stage) this.stage.pixelScale = scale;
+  }); }
+
+  /** เริ่มหรือเลิกจับมือ: ไปยังระดับที่เคยไหวในสภาพนั้นเลย ไม่ต้องรอให้กระตุกก่อน */
+  share(hands: boolean) {
+    const load: Load = hands ? 'hands' : 'alone';
+    if (load === this.load) return;
+    this.load = load;
+    if (this.o.locked || this.o.still || this.state !== 'ready') return;
+    const tier = this.wanted();
+    if (tier === (this.next ?? this.tier)) return;
+    this.governor = this.govern(tier);
+    this.next = tier;
+    if (this.stage) this.stage.pixelScale = 1;
+  }
+  private wanted() { return this.load === 'hands' ? lower(this.fit.hands, this.fit.alone) : this.fit.alone; }
 
   async start() {
     if (this.o.photo || !webgl2()) { this.quit(); return; }
@@ -74,17 +101,36 @@ export class World {
     if (!this.usable(stage)) return;
     if (!o.locked && !o.still) {
       this.measured = this.time(stage);
-      const tier = pickTier(this.measured, this.tier);
-      if (tier !== this.tier) { this.tier = tier; stage.setQuality(QUALITY[tier]); await stage.prepare(show.drive); if (!this.usable(stage)) return; }
+      const from = this.tier;
+      let tier = pickTier(this.measured, from);
+      if (!(await this.use(stage, tier))) return;
+      // ขึ้นระดับจากการประเมิน จึงวัดของจริงซ้ำ ไม่ไหวก็กลับ
+      if (TIERS.indexOf(tier) > TIERS.indexOf(from)) {
+        this.measured = this.time(stage);
+        const real = pickTier(this.measured, tier);
+        if (TIERS.indexOf(real) < TIERS.indexOf(tier)) { tier = from; if (!(await this.use(stage, tier))) return; }
+      }
       if (tier === 'low') {
         const ms = this.time(stage);
         if (tooSlow(ms)) throw new Error(`วาดหนึ่งเฟรมใช้ ${ms.toFixed(0)} ms`);
       }
-      memory.tier = tier;
-      this.governor = this.govern(tier);
+      this.fit.alone = tier;
+      memory.set('alone', tier);
+      // เปิดกล้องไว้แล้วระหว่างรอฉาก
+      this.governor = this.govern(this.wanted());
+      this.next = this.wanted();
     }
     show.waiting = false;
     this.set('ready');
+  }
+
+  /** เปลี่ยนระดับระหว่างที่ภาพถ่ายยังบังอยู่ คืน false ถ้าฉากหลุดไประหว่างนั้น */
+  private async use(stage: Stage, tier: Tier) {
+    if (tier === this.tier) return true;
+    this.tier = tier;
+    stage.setQuality(QUALITY[tier]);
+    await stage.prepare(this.show.drive);
+    return this.usable(stage);
   }
 
   private usable(stage: Stage) {
@@ -110,7 +156,9 @@ export class World {
     if (g.stuck) { this.quit(); return; }
     // เปลี่ยนระดับเฉพาะตอนภาพสงบ จะได้ไม่สะดุดกลางเอฟเฟกต์
     if (!this.next || this.next === this.tier || show.busy) return;
-    this.tier = memory.tier = this.next;
+    this.tier = this.next;
+    this.fit[this.load] = this.tier;
+    memory.set(this.load, this.tier);
     stage.setQuality(QUALITY[this.tier]);
     stage.warm();
   }
@@ -127,7 +175,7 @@ export class World {
     const s = this.stage;
     if (!s || this.state === 'none') return;
     this.down = false;
-    if (this.losses.length >= LOSS.drop && !this.o.locked) { this.tier = 'low'; this.governor = this.govern('low'); }
+    if (this.losses.length >= LOSS.drop && !this.o.locked) { this.tier = this.next = this.fit.alone = 'low'; this.governor = this.govern('low'); }
     try {
       s.resume(QUALITY[this.tier]);
       await s.prepare(this.show.drive);

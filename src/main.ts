@@ -85,6 +85,7 @@ function start() {
     hands.tick(performance.now());
     face?.tick(now);
     show.update(still ? 0 : dt / 1000);
+    world.share(hands.state === 'on' || hands.state === 'paused');
     world.frame(dt);
     if (world.state === 'ready' && cover < 1) { cover = Math.min(1, cover + Math.min(dt, 150) / 900); canvas.style.opacity = cover === 1 ? '1' : (cover * cover * (3 - 2 * cover)).toFixed(3); if (cover === 1) photo.show(false); }
     const veil = face?.veil ?? 1;
@@ -94,8 +95,8 @@ function start() {
       statAt = now;
       const g = world.governor, i = world.stage?.info;
       stats.textContent = `${g.fps.toFixed(0)} fps  ${world.state === 'ready' ? world.tier : `ภาพถ่าย (${world.state})`}${locked ? ' (ล็อก)' : ''}`;
-      if (i) stats.textContent += `\n${i.width}×${i.height}  สเกล ${g.scale.toFixed(2)}\n${(i.triangles / 1e6).toFixed(2)} ล้านสามเหลี่ยม\nวัดตอนเปิด ${world.measured.toFixed(1)} ms`;
-      if (hands.tracking) { const h = hands.control.latest; stats.textContent += `\nมือ ${hands.tracking}\n${hands.control.engaged ? 'รับคำสั่ง' : 'รอแบมือ'} ${hands.control.pose}${h ? `  ฝ่ามือ ${h.palm.toFixed(2)}  สูง ${h.y.toFixed(2)}  จีบ ${h.pinch.toFixed(2)}` : ''}`; }
+      if (i) stats.textContent += `\n${i.width}×${i.height}  สเกล ${g.scale.toFixed(2)}\n${(i.triangles / 1e6).toFixed(2)} ล้านสามเหลี่ยม\nวัดตอนเปิด ${world.measured.toFixed(1)} ms${world.trail && `\nลดระดับ ${world.trail}`}`;
+      if (hands.tracking && hands.active) { const h = hands.control.latest; stats.textContent += `\nมือ ${hands.tracking}\n${hands.control.engaged ? 'รับคำสั่ง' : 'รอแบมือ'} ${hands.control.pose}${h ? `  ฝ่ามือ ${h.palm.toFixed(2)}  สูง ${h.y.toFixed(2)}  จีบ ${h.pinch.toFixed(2)}` : ''}`; }
     }
     if (cover === 1 || world.state === 'none') root.dataset.ready = '1';
   };
